@@ -1,0 +1,42 @@
+import sys, json
+from playwright.sync_api import sync_playwright
+URL="file://" + __import__("os").path.abspath(__import__("os").path.join(__import__("os").path.dirname(__file__), "index.html")) + "?manual=1&pose=0,-0.4,0"
+S=sys.argv[1]
+RUN="""
+(cfg)=>{ const d=window.__dbg; d.reset(); for(const k in d.keys) d.keys[k]=false;
+  d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); d.start();
+  for(const k of (cfg.keys||[])) d.keys[k]=true;
+  let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null;
+  const wps=cfg.wps||null; let wi=0;
+  while(t<cfg.secs && d.G.state==='play'){
+    if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
+      if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
+      else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }
+    d.tick(1,1/60); t+=1/60;
+    const md=Math.hypot(d.M.x-d.P.x,d.M.z-d.P.z); if(md<minD)minD=md; states.add(d.M.state);
+    if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
+  }
+  return {end:d.G.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
+}"""
+T=[
+ ("T1 關燈貼牆不動,牠走過去 → 存活", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["end"]=="play" and r["minD"]<1.2 and r["states"]==["patrol"]),
+ ("T2 [負向] 關燈站走廊正中間不動 → 被撞到", dict(x=0,z=-12,flash=False,secs=45), lambda r: r["end"]=="dead"),
+ ("T3 開燈照到牠 → 衝過來抓到", dict(x=0,z=-8.5,yaw=0,flash=True,secs=12), lambda r: r["end"]=="dead" and "chase" in r["states"] and r["t"]<8),
+ ("T4 開燈但背對 → 慢慢靠近(invest 非 chase 起手)", dict(x=0,z=-8.5,yaw=180,flash=True,secs=3), lambda r: r["end"]=="play" and r["states"]==["invest"] or r["states"]==["patrol","invest"]),
+ ("T5 關燈直直走向牠 → 近距離被聽到抓到", dict(x=0,z=-0.4,yaw=0,flash=False,keys=["KeyW"],secs=40), lambda r: r["end"]=="dead"),
+ ("T6 關燈跑步 → 遠距離就被聽到", dict(x=0,z=-0.4,yaw=0,flash=False,keys=["KeyW","ShiftLeft"],secs=6), lambda r: r["firstAlert"] is not None and r["firstAlert"]<4.5),
+ ("T7 關燈繞右房間、等牠走過再出來 → 逃出", dict(x=0,z=-0.4,flash=False,secs=120,wps=[[0,-9],[2.6,-9],[2.6,-16.8,"waitpass"],[0.2,-16.8],[-0.2,-27],[-0.85,-27.6]]), lambda r: r["end"]=="win"),
+ ("T8 躲房間裡但開著燈 → 牠會找進房間", dict(x=3.4,z=-11.2,yaw=90,flash=True,secs=70), lambda r: r["end"]=="dead"),
+ ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
+]
+with sync_playwright() as p:
+    b=p.chromium.launch(args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+    pg=b.new_page(viewport={"width":1280,"height":720}); errs=[]
+    pg.on("console",lambda m: errs.append(m.text) if m.type=="error" else None); pg.on("pageerror",lambda e: errs.append("PAGEERROR "+str(e)))
+    pg.goto(URL); pg.wait_for_function("window.__dbg!==undefined",timeout=60000)
+    fails=0
+    for name,cfg,ok in T:
+        r=pg.evaluate(RUN,cfg); good=bool(ok(r)); fails+=0 if good else 1
+        print(("PASS " if good else "FAIL ")+name+"  "+json.dumps(r,ensure_ascii=False))
+    print("console errors:",len(errs), errs[:5]); b.close()
+    print("TOTAL: %d/%d PASS"%(len(T)-fails,len(T))); sys.exit(1 if fails or errs else 0)

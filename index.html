@@ -57,11 +57,13 @@ R <span id="vuR">□□□□□□□□□□</span></div>
 <div id="joy"><i></i></div>
 
 <div id="start">
-  <h1>BODYCAM</h1>
-  <h2>● 點一下開始</h2>
-  <p><b>電腦</b>　滑鼠看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>F</b> 手電筒　<b>Esc</b> 釋放滑鼠</p>
-  <p><b>手機</b>　左下搖桿＝移動（推到底會跑，左半邊任意處按下都可以）　右半邊拖曳＝轉視角　下方 LIGHT＝手電筒</p>
-  <p style="margin-top:1.4em;color:#777">UNIT 4417 · CAM 02 / CORRIDOR A</p>
+  <h1 id="ovT">BODYCAM</h1>
+  <h2 id="ovS">● 點一下開始</h2>
+  <p style="color:#e9e9e9">逃出去：走廊盡頭左側，有綠燈的那扇門。</p>
+  <p>路上有東西在巡邏。<b>燈光照到牠，牠會衝過來</b>；燈開著，牠也會慢慢靠近。</p>
+  <p><b>關燈、站著不動</b>，牠就察覺不到你。走路要很近才會被聽到，跑步遠遠就會被聽到。</p>
+  <p style="margin-top:1.2em"><b>電腦</b>　滑鼠看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>F</b> 手電筒　<b>Esc</b> 暫停</p>
+  <p><b>手機</b>　左下搖桿＝移動（推到底會跑）　右半邊拖曳＝轉視角　下方 LIGHT＝手電筒　建議戴耳機</p>
 </div>
 
 <script type="module">
@@ -225,19 +227,26 @@ function slab(y, mat, up) {
 slab(0, floorMat, true); slab(H, ceilMat, false);
 
 // 走廊：x∈[-1.2,1.2]、z∈[1,-30]；右門 z∈[-9.6,-8.4]；左門 z∈[-19.6,-18.4]
-box(1.2, 1.4, 0, H, -8.4, 1.2, wallMat); box(1.2, 1.4, 0, H, -30.2, -9.6, wallMat); box(1.2, 1.4, 2.1, H, -9.6, -8.4, wallMat);
+box(1.2, 1.4, 0, H, -8.4, 1.2, wallMat); box(1.2, 1.4, 0, H, -16.2, -9.6, wallMat); box(1.2, 1.4, 0, H, -30.2, -17.4, wallMat);
+box(1.2, 1.4, 2.1, H, -9.6, -8.4, wallMat); box(1.2, 1.4, 2.1, H, -17.4, -16.2, wallMat);
 box(-1.4, -1.2, 0, H, -18.4, 1.2, wallMat); box(-1.4, -1.2, 0, H, -30.2, -19.6, wallMat); box(-1.4, -1.2, 2.1, H, -19.6, -18.4, wallMat);
 box(-1.4, 1.4, 0, H, -30.2, -30, wallMat); box(-1.4, 1.4, 0, H, 1, 1.2, wallMat);
-// 右房間 x∈[1.4,5.4] z∈[-12,-6]
-box(1.4, 5.6, 0, H, -6, -5.8, wallMat); box(1.4, 5.6, 0, H, -12.2, -12, wallMat); box(5.4, 5.6, 0, H, -12.2, -5.8, wallMat);
+// 右房間 x∈[1.4,5.4] z∈[-18,-6]，兩個門（z=-9、z=-16.8）→ 可繞過走廊中段
+box(1.4, 5.6, 0, H, -6, -5.8, wallMat); box(1.4, 5.6, 0, H, -18.2, -18, wallMat); box(5.4, 5.6, 0, H, -18.2, -5.8, wallMat);
+box(3.9, 4.4, 0, H, -13.3, -12.8, wallMat);                       // 柱子(可躲)
+box(4.7, 5.3, 0, 1.8, -15.7, -14.3, metalMat, true, 1);         // 鐵櫃(可躲)
 // 左房間 x∈[-5.4,-1.4] z∈[-22,-16]
 box(-5.6, -1.4, 0, H, -16, -15.8, wallMat); box(-5.6, -1.4, 0, H, -22.2, -22, wallMat); box(-5.6, -5.4, 0, H, -22.2, -15.8, wallMat);
 
-// 藍色生鏽鐵門框（右門）
-box(1.16, 1.44, 0, 2.1, -8.47, -8.4, metalMat, false, 1); box(1.16, 1.44, 0, 2.1, -9.6, -9.53, metalMat, false, 1);
-box(1.16, 1.44, 2.03, 2.1, -9.53, -8.47, metalMat, false, 1);
-box(1.14, 1.16, 0, 2.16, -8.56, -8.34, metalMat, false, 1); box(1.14, 1.16, 0, 2.16, -9.66, -9.44, metalMat, false, 1);
-box(1.14, 1.16, 1.98, 2.16, -9.66, -8.34, metalMat, false, 1);
+// 藍色生鏽鐵門框（右側兩個門）
+function doorFrameR(zc) {
+  const a = zc - .6, b = zc + .6;
+  box(1.16, 1.44, 0, 2.1, b - .07, b, metalMat, false, 1); box(1.16, 1.44, 0, 2.1, a, a + .07, metalMat, false, 1);
+  box(1.16, 1.44, 2.03, 2.1, a + .07, b - .07, metalMat, false, 1);
+  box(1.14, 1.16, 0, 2.16, b - .16, b + .06, metalMat, false, 1); box(1.14, 1.16, 0, 2.16, a - .06, a + .16, metalMat, false, 1);
+  box(1.14, 1.16, 1.98, 2.16, a - .06, b + .06, metalMat, false, 1);
+}
+doorFrameR(-9); doorFrameR(-16.8);
 
 // 天花板兩根生鏽管線 + 吊架
 for (const [px, pr] of [[0.72, 0.055], [0.93, 0.035]]) {
@@ -252,7 +261,7 @@ for (let z = -1; z > -30; z -= 3.2) { box(0.6, 1.02, 2.66, 2.69, z - .02, z + .0
   m.position.set(5.09, 0.83, -10.6); m.rotation.z = -0.3; m.rotation.y = 0.06; m.castShadow = m.receiveShadow = true; scene.add(m);
   colliders.push([4.7, 5.4, -11.3, -9.9]);
 }
-colliders.push([-1.4, 1.4, -30, -28.75]);   // 盡頭碎石堆
+colliders.push([-1.4, 1.4, -30, -28.75, true]);   // 盡頭碎石堆
 
 // 碎石：變形多面體，InstancedMesh，會投影
 function rockGeo(seed) {
@@ -270,7 +279,7 @@ function rockGeo(seed) {
     E.set(rr(0, 6.28), rr(0, 6.28), rr(0, 6.28)); Q.setFromEuler(E); S.set(s * rr(.7, 1.3), s * rr(.6, 1.1), s * rr(.7, 1.3)); Pv.set(x, y + s * .35, z);
     lists[Math.floor(rnd() * V)].push({ m: M.compose(Pv, Q, S).clone(), c: rr(.55, 1) });
   };
-  for (let i = 0; i < 70; i++) add(rr(1.7, 5.2), 0, rr(-11.8, -6.2), rr(.04, .22) * (rnd() < .12 ? 1.8 : 1));            // 右房間滿地
+  for (let i = 0; i < 115; i++) add(rr(1.7, 5.2), 0, rr(-17.8, -6.2), rr(.04, .22) * (rnd() < .12 ? 1.8 : 1));            // 右房間滿地
   for (let i = 0; i < 9; i++) add(rr(1.0, 1.9), 0, rr(-9.5, -8.5), rr(.03, .08));                                         // 門口
   for (let i = 0; i < 60; i++) { const z = rr(-29.85, -28.3), k = 1 - (z + 29.85) / 1.55; add(rr(-1.1, 1.1), k * k * rr(0, .55), z, rr(.06, .26) * (.6 + k * .7)); } // 盡頭
   for (let i = 0; i < 26; i++) { const side = rnd() < .5 ? -1 : 1; add(side * rr(.75, 1.12), 0, rr(-27, -1), rr(.025, .09)); }   // 走廊牆腳
@@ -428,13 +437,13 @@ function updateLights(dt, t) {
 /* ───────────── 鏡頭後製：魚眼 / 色差 / 雜訊 / 暗角 / ACES ───────────── */
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true, samples: isTouch ? 0 : 4,
   minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-const U = { tDiffuse: { value: rt.texture }, uAspect: { value: 1 }, uK: { value: .5 }, uTan: { value: .7 }, uExposure: { value: 1.15 }, uSeed: { value: new THREE.Vector2() } };
+const U = { tDiffuse: { value: rt.texture }, uAspect: { value: 1 }, uK: { value: .5 }, uTan: { value: .7 }, uExposure: { value: 1.15 }, uGrain: { value: 1 }, uGlitch: { value: 0 }, uSeed: { value: new THREE.Vector2() } };
 const postMat = new THREE.ShaderMaterial({
   uniforms: U, depthTest: false, depthWrite: false,
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
   fragmentShader: `
     precision highp float;
-    uniform sampler2D tDiffuse; uniform float uAspect,uK,uTan,uExposure; uniform vec2 uSeed; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAspect,uK,uTan,uExposure,uGrain,uGlitch; uniform vec2 uSeed; varying vec2 vUv;
     // 等距魚眼 → 透視來源：輸出半徑 r 對應視角 θ=r·k，來源半徑 = tan θ
     vec2 srcUV(vec2 q,float s){
       float r=length(q); float th=min(r*uK*s,1.5);
@@ -450,9 +459,10 @@ const postMat = new THREE.ShaderMaterial({
       return clamp(mo*fit(mi*(c/.6)),0.,1.);
     }
     void main(){
-      vec2 q=(vUv*2.-1.)*vec2(uAspect,1.);
+      vec2 vv=vUv; vv.x+=uGlitch*.022*(hash(vec2(floor(vUv.y*46.),uSeed.x))-.5);   // 受干擾時橫向撕裂
+      vec2 q=(vv*2.-1.)*vec2(uAspect,1.);
       float rn=length(q)/length(vec2(uAspect,1.));
-      float ca=.004+.03*rn*rn;                               // 色差：越往邊緣紅藍錯開越多
+      float ca=(.004+.03*rn*rn)*(1.+uGlitch*3.);                               // 色差：越往邊緣紅藍錯開越多
       vec2 ur=srcUV(q,1.+ca), ug=srcUV(q,1.), ub=srcUV(q,1.-ca);
       vec3 col=vec3(texture2D(tDiffuse,ur).r*inside(ur), texture2D(tDiffuse,ug).g*inside(ug), texture2D(tDiffuse,ub).b*inside(ub));
       float vig=smoothstep(1.05,.28,rn); col*=mix(.04,1.,vig*vig);   // 很重的暗角
@@ -466,7 +476,7 @@ const postMat = new THREE.ShaderMaterial({
       float n=hash(fc+uSeed)-.5;
       vec3 cn=vec3(hash(fc+uSeed.yx+17.),hash(fc-uSeed+41.),hash(fc+uSeed*1.7+93.))-.5;
       float ls=dot(col,vec3(.3,.6,.1));
-      col+=(vec3(n)+cn*.45)*mix(.115,.03,smoothstep(0.,.55,ls));
+      col+=(vec3(n)+cn*.45)*mix(.115,.03,smoothstep(0.,.55,ls))*uGrain;
       gl_FragColor=vec4(max(col,0.),1.);
     }`
 });
@@ -494,15 +504,17 @@ const homeJoy = () => { joyEl.style.left = '92px'; joyEl.style.top = 'calc(100% 
 function enableTouch() { if (touchMode) return; touchMode = true; lightBtn.style.display = 'block'; joyEl.style.display = 'block'; homeJoy(); }
 if (isTouch) enableTouch();
 addEventListener('touchstart', enableTouch, { passive: true, capture: true });
-const toggleFlash = () => { flashOn = !flashOn; };
+const toggleFlash = () => { flashOn = !flashOn; sfxClick(); };
 
 overlay.addEventListener('click', () => {
+  if (G.state === 'dead' || G.state === 'win') resetGame();
+  G.state = 'play'; initAudio();
   playing = true; overlay.classList.add('hide');
   if (!touchMode && canvas.requestPointerLock) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
 });
 document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === canvas;
-  if (was && !locked) { playing = false; overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
+  if (was && !locked) { playing = false; if (G.state === 'play') setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
 });
 addEventListener('mousemove', e => {
   if (!playing || !(locked || (e.buttons & 1))) return;
@@ -536,13 +548,208 @@ canvas.addEventListener('touchend', touchEnd); canvas.addEventListener('touchcan
 
 /* ───────────────────────── 碰撞 ───────────────────────── */
 const RAD = 0.28;
-function collide(p) {
+function collide(p, R = RAD) {
   for (let it = 0; it < 3; it++) for (const c of colliders) {
     const nx = clamp(p.x, c[0], c[1]), nz = clamp(p.z, c[2], c[3]), dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
-    if (d2 >= RAD * RAD) continue;
-    if (d2 > 1e-9) { const d = Math.sqrt(d2); p.x = nx + dx / d * RAD; p.z = nz + dz / d * RAD; }
+    if (d2 >= R * R) continue;
+    if (d2 > 1e-9) { const d = Math.sqrt(d2); p.x = nx + dx / d * R; p.z = nz + dz / d * R; }
     else { const l = p.x - c[0], r = c[1] - p.x, b = p.z - c[2], f = c[3] - p.z, m = Math.min(l, r, b, f);
-      if (m === l) p.x = c[0] - RAD; else if (m === r) p.x = c[1] + RAD; else if (m === b) p.z = c[2] - RAD; else p.z = c[3] + RAD; }
+      if (m === l) p.x = c[0] - R; else if (m === r) p.x = c[1] + R; else if (m === b) p.z = c[2] - R; else p.z = c[3] + R; }
+  }
+}
+// 線段是否不被牆擋住（牆往外膨脹 pad）
+function segClear(x0, z0, x1, z1, pad) {
+  const dx = x1 - x0, dz = z1 - z0;
+  for (const c of colliders) {
+    if (c[4]) continue;
+    let t0 = 0, t1 = 1; const ax = c[0] - pad, bx = c[1] + pad, az = c[2] - pad, bz = c[3] + pad;
+    if (Math.abs(dx) < 1e-9) { if (x0 < ax || x0 > bx) continue; }
+    else { let a = (ax - x0) / dx, b = (bx - x0) / dx; if (a > b) { const s = a; a = b; b = s; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) continue; }
+    if (Math.abs(dz) < 1e-9) { if (z0 < az || z0 > bz) continue; }
+    else { let a = (az - z0) / dz, b = (bz - z0) / dz; if (a > b) { const s = a; a = b; b = s; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) continue; }
+    return false;
+  }
+  return true;
+}
+// 小型導航圖：走廊、兩個右門、右房間靠走廊側通道、左門
+const NAV = [[0, -0.5], [0, -9], [0, -16.8], [0, -19], [0, -27], [1.3, -9], [2.6, -9], [1.3, -16.8], [2.6, -16.8], [2.6, -13], [-1.3, -19], [-2.9, -19]];
+const NAVE = [[0, 1], [1, 2], [2, 3], [3, 4], [1, 5], [5, 6], [2, 7], [7, 8], [6, 9], [9, 8], [3, 10], [10, 11]];
+function findPath(fx, fz, tx, tz) {
+  if (segClear(fx, fz, tx, tz, .3)) return [[tx, tz]];
+  const n = NAV.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
+  for (let i = 0; i < n; i++) if (segClear(fx, fz, NAV[i][0], NAV[i][1], .3)) dist[i] = Math.hypot(NAV[i][0] - fx, NAV[i][1] - fz);
+  for (let k = 0; k < n; k++) {
+    let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0) break; done[u] = true;
+    for (const e of NAVE) { const v = e[0] === u ? e[1] : e[1] === u ? e[0] : -1; if (v < 0) continue;
+      const nd = dist[u] + Math.hypot(NAV[u][0] - NAV[v][0], NAV[u][1] - NAV[v][1]); if (nd < dist[v]) { dist[v] = nd; prev[v] = u; } }
+  }
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < n; i++) if (dist[i] < Infinity && segClear(NAV[i][0], NAV[i][1], tx, tz, .2)) { const d = dist[i] + Math.hypot(NAV[i][0] - tx, NAV[i][1] - tz); if (d < bd) { bd = d; best = i; } }
+  if (best < 0) return [[tx, tz]];
+  const path = [[tx, tz]]; for (let u = best; u >= 0; u = prev[u]) path.unshift(NAV[u]);
+  return path;
+}
+
+/* ───────────────────────── 聲音（全部即時合成） ───────────────────────── */
+let AC = null, master = null, analyser = null, noiseBuf = null, monGain = null, monPan = null, monFilt = null, vuBuf = null;
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
+  try {
+    AC = new Ctx(); master = AC.createGain(); master.gain.value = .9;
+    analyser = AC.createAnalyser(); analyser.fftSize = 256; vuBuf = new Uint8Array(analyser.fftSize);
+    master.connect(analyser); analyser.connect(AC.destination);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    for (const [f, g] of [[46, .05], [49.5, .045], [92.3, .012]]) { const o = AC.createOscillator(); o.frequency.value = f; const gn = AC.createGain(); gn.gain.value = g; o.connect(gn); gn.connect(master); o.start(); }
+    { const n = AC.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170; const g = AC.createGain(); g.gain.value = .13; n.connect(lp); lp.connect(g); g.connect(master); n.start(); }
+    // 怪物：低吼 + 喘息，依距離與左右位置調整
+    monGain = AC.createGain(); monGain.gain.value = 0; monFilt = AC.createBiquadFilter(); monFilt.type = 'lowpass'; monFilt.frequency.value = 500; monFilt.Q.value = 5;
+    const o1 = AC.createOscillator(), o2 = AC.createOscillator(); o1.type = o2.type = 'sawtooth'; o1.frequency.value = 61; o2.frequency.value = 64.3;
+    const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 4.7; lg.gain.value = 5; lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+    const og = AC.createGain(); og.gain.value = .5; o1.connect(og); o2.connect(og); og.connect(monFilt);
+    const bn = AC.createBufferSource(); bn.buffer = noiseBuf; bn.loop = true; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 850; bp.Q.value = 1.2;
+    const bg = AC.createGain(); bg.gain.value = .0; const bl = AC.createOscillator(), blg = AC.createGain(); bl.frequency.value = .55; blg.gain.value = .22; bl.connect(blg); blg.connect(bg.gain);
+    bn.connect(bp); bp.connect(bg); bg.connect(monFilt); monFilt.connect(monGain);
+    if (AC.createStereoPanner) { monPan = AC.createStereoPanner(); monGain.connect(monPan); monPan.connect(master); } else monGain.connect(master);
+    o1.start(); o2.start(); lfo.start(); bn.start(); bl.start();
+  } catch (e) { AC = null; }
+}
+function burst(freq, q, gain, dur, type = 'bandpass', pan = 0) {
+  if (!AC) return; const t = AC.currentTime, s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = .6 + Math.random() * .8;
+  const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = AC.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
+  s.connect(f); f.connect(g);
+  if (pan && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); g.connect(p); p.connect(master); } else g.connect(master);
+  s.start(t, Math.random()); s.stop(t + dur + .05);
+}
+function tone(f0, f1, gain, dur, type = 'sine', pan = 0) {
+  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(g);
+  if (pan && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); g.connect(p); p.connect(master); } else g.connect(master);
+  o.start(t); o.stop(t + dur + .05);
+}
+const sfxClick = () => burst(2800, 3, .25, .025);
+const sfxStep = run => { burst(run ? 210 : 290, .7, run ? .42 : .17, run ? .12 : .09, 'lowpass'); if (run) tone(90, 45, .12, .09); };
+const sfxScream = () => { tone(240, 820, .34, .35, 'sawtooth'); tone(310, 1100, .2, .5, 'square'); burst(1500, .8, .3, .6); };
+const sfxDeath = () => { burst(700, .4, .9, 1.1); tone(180, 30, .6, 1.0, 'sawtooth'); };
+const sfxWin = () => { tone(330, 660, .2, .8); burst(400, .6, .15, .8, 'lowpass'); };
+
+/* ───────────────────────── 出口 ───────────────────────── */
+const EXIT = { x: -0.85, z: -27.6 };
+box(-1.24, -1.17, 0, 2.05, -28.1, -27.1, metalMat, false, 1);
+box(-1.2, -1.14, 0, 2.12, -28.18, -28.1, metalMat, false, 1); box(-1.2, -1.14, 0, 2.12, -27.1, -27.02, metalMat, false, 1);
+box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
+{ const em = new THREE.MeshBasicMaterial(); em.color.setRGB(.15, 2.8, .75); const m = new THREE.Mesh(new THREE.BoxGeometry(.03, .13, .42), em); m.position.set(-1.165, 2.3, -27.6); scene.add(m);
+  const l = new THREE.PointLight(0x35ff78, 3.2, 4.5, 2); l.position.set(-.85, 2.2, -27.6); scene.add(l); }
+
+/* ───────────────────────── 怪物 ───────────────────────── */
+const G = { state: 'title' }, MR = 0.34, CATCH = 0.62;
+let mrnd = mulberry32(99), glitch = 0, gain = 1.15;
+const M = {};
+function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0 }); }
+resetMonster();
+const mon = new THREE.Group(), monParts = {};
+{
+  const mm = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: .7 });
+  const mk = (g, x, y, z, parent = mon) => { const m = new THREE.Mesh(g, mm); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
+  const limb = (r0, r1, len) => { const g = new THREE.CylinderGeometry(r0, r1, len, 7); g.translate(0, -len / 2, 0); return g; };
+  const body = new THREE.Group(); mon.add(body); monParts.body = body;
+  const torso = mk(new THREE.CylinderGeometry(.2, .13, .66, 9), 0, 1.17, -.04, body); torso.scale.z = .62; torso.rotation.x = -.34;   // 駝背、窄腰
+  mk(new THREE.SphereGeometry(.07, 7, 5), -.2, 1.44, -.13, body); mk(new THREE.SphereGeometry(.07, 7, 5), .2, 1.44, -.13, body);          // 肩
+  mk(limb(.045, .04, .14), 0, 1.56, -.17, body).rotation.x = -.6;                                                                         // 前伸的脖子
+  const head = mk(new THREE.SphereGeometry(.105, 10, 8), .02, 1.6, -.25, body); head.scale.set(.92, 1.25, 1.05); monParts.head = head;
+  const eg = new THREE.SphereGeometry(.012, 6, 4), em = new THREE.MeshBasicMaterial(); em.color.setRGB(1.5, 1.15, .8);
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, em); e.position.set(sx * .042, .015, -.098); head.add(e); }
+  for (const sx of [-1, 1]) {
+    const arm = new THREE.Group(); arm.position.set(sx * .23, 1.43, -.13); body.add(arm);
+    mk(limb(.042, .03, .5), 0, 0, 0, arm); const fore = mk(limb(.03, .022, .52), 0, -.5, 0, arm); fore.rotation.x = .35;                // 過長的手臂
+    mk(new THREE.SphereGeometry(.04, 6, 4), 0, -.54, 0, fore).scale.set(.8, 1.7, .6);
+    monParts[sx < 0 ? 'armL' : 'armR'] = arm;
+    const leg = new THREE.Group(); leg.position.set(sx * .09, .88, 0); mon.add(leg);
+    mk(limb(.065, .045, .46), 0, 0, 0, leg); mk(limb(.045, .035, .44), 0, -.44, 0, leg); monParts[sx < 0 ? 'legL' : 'legR'] = leg;
+  }
+  scene.add(mon);
+}
+function setOverlay(t, s) { document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
+function endGame(kind) {
+  G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你被抓到了 — 點一下重來'); sfxDeath(); } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
+  if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+  overlay.classList.remove('hide');
+}
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; resetMonster(); }
+
+function updateMonster(dt) {
+  M.age += dt;
+  let dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
+  const los = segClear(M.x, M.z, P.x, P.z, .03);
+  const noiseR = speed > 2.6 ? 9 : speed > .4 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、不動＝無聲
+  let lit = false;
+  if (flashOn && los && d < 13) {                                    // 光錐有沒有照到牠
+    const dot = (Math.sin(C.yaw) * dx + Math.cos(C.yaw) * dz) / Math.max(d, 1e-3) * Math.cos(C.pitch);
+    lit = dot > Math.cos(.5) || d < 1.2;
+  }
+  if (lit) { if (M.state !== 'chase') { M.state = 'chase'; M.alert = .6; sfxScream(); } M.tx = P.x; M.tz = P.z; }
+  else if (M.state === 'chase') { if ((flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; } }
+  else {
+    let sp = 0;
+    if (noiseR && d < noiseR) sp = speed > 2.6 ? 2.4 : 1.5;
+    else if (flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
+    if (sp) { M.state = 'invest'; M.tx = P.x; M.tz = P.z; M.isp = sp; M.wait = 2.6; M.age = 0; }
+  }
+  let gx, gz, sp;
+  if (M.state === 'patrol') { gx = 0; gz = M.dir < 0 ? -25 : -5; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
+  else if (M.state === 'invest') { gx = M.tx; gz = M.tz; sp = M.isp; }
+  else { gx = M.tx; gz = M.tz; sp = 3.4; if (M.alert > 0) { M.alert -= dt; sp = 0; } }
+  if (Math.hypot(gx - M.x, gz - M.z) < .45) {
+    if (M.state === 'patrol') { if (sp > 0) { M.dir = -M.dir; M.wait = 1 + mrnd() * 2.5; } }
+    else if (M.state === 'invest') { M.wait -= dt; if (M.wait <= 0) { M.state = 'patrol'; M.wait = .6; M.path = []; } }
+    else if (M.alert <= 0) { M.state = 'invest'; M.wait = 3; M.isp = 1.5; M.age = 0; }
+    sp = 0;
+  } else if (M.state === 'invest' && M.age > 14) { M.state = 'patrol'; M.wait = .6; M.path = []; }
+  if (sp > 0) {
+    M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
+    let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
+    const wx = w[0] - M.x, wz = w[1] - M.z, wl = Math.hypot(wx, wz) || 1, st = Math.min(sp * dt, wl);
+    M.x += wx / wl * st; M.z += wz / wl * st; collide(M, MR);
+    let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
+    const ph0 = Math.floor(M.phase / Math.PI); M.phase += sp / .7 * Math.PI * dt;
+    if (Math.floor(M.phase / Math.PI) !== ph0 && d < 14) {
+      const pan = (-dx * Math.cos(C.yaw) + dz * Math.sin(C.yaw)) / Math.max(d, .5), v = (1 - d / 14);
+      tone(75, 38, .5 * v * v, .11, 'sine', pan); burst(260, .7, .22 * v * v, .08, 'lowpass', pan);
+    }
+  } else if (M.state === 'chase') { let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -9 * dt, 9 * dt); }
+  M.v += (sp - M.v) * (1 - Math.exp(-dt * 8));
+  dx = P.x - M.x; dz = P.z - M.z; d = Math.hypot(dx, dz);
+  if (d < CATCH) endGame('dead');
+}
+function updateGame(dt, t) {
+  if (playing && G.state === 'play') {
+    updateMonster(dt);
+    if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) endGame('win');
+  }
+  // 怪物外觀：僵硬的步伐、垂著的長手臂；衝刺時手往前伸
+  const ch = M.state === 'chase' ? 1 : 0, sw = Math.sin(M.phase), k = Math.min(1, M.v / .8);
+  mon.position.set(M.x, Math.abs(sw) * .03 * k, M.z); mon.rotation.y = M.yaw;
+  monParts.legL.rotation.x = sw * .5 * k; monParts.legR.rotation.x = -sw * .5 * k;
+  monParts.armL.rotation.x = mix(-sw * .22 * k + .12, 1.25 + sw * .15, ch); monParts.armR.rotation.x = mix(sw * .22 * k + .05, 1.4 - sw * .15, ch);
+  monParts.armL.rotation.z = -.08; monParts.armR.rotation.z = .12;
+  monParts.body.rotation.x = mix(.0, -.22, ch); monParts.body.rotation.z = Math.sin(M.phase) * .05 * k + Math.sin(t * .9) * .02;
+  monParts.head.rotation.z = Math.sin(t * 1.3) * .12 + (Math.sin(t * 23) > .96 ? .35 : 0);
+  monParts.head.rotation.y = M.state === 'invest' && M.v < .1 ? Math.sin(t * 1.7) * .9 : 0;
+  // 畫面干擾：牠越近越嚴重
+  const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
+  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(ch * .55, clamp(1 - d / 4.5, 0, 1) * .7) : 0;
+  glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
+  // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
+  const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
+  U.uExposure.value = gain; U.uGrain.value = 1 + (gain - 1.15) * .62;
+  if (AC && monGain) {
+    const los = segClear(M.x, M.z, P.x, P.z, .03), v = clamp(1 - d / 15, 0, 1);
+    const vol = (G.state === 'play' && playing) ? v * v * (ch ? .85 : .42) * (los ? 1 : .55) : 0;
+    monGain.gain.setTargetAtTime(vol, AC.currentTime, .08); monFilt.frequency.setTargetAtTime(los ? (ch ? 900 : 520) : 240, AC.currentTime, .1);
+    if (monPan) monPan.pan.setTargetAtTime(clamp((-dx * Math.cos(C.yaw) + dz * Math.sin(C.yaw)) / Math.max(d, .5), -1, 1), AC.currentTime, .06);
   }
 }
 
@@ -565,7 +772,9 @@ function update(dt) {
 
   // 步伐：每步 phase 前進 π
   const sN = clamp(speed / 3.9, 0, 1), runK = clamp((speed - 1.7) / 2.2, 0, 1);
+  const ph0 = Math.floor(phase / Math.PI);
   if (speed > .15) phase += (1.25 + sN * 1.8) * Math.PI * dt;
+  if (Math.floor(phase / Math.PI) !== ph0) sfxStep(speed > 2.6);
   bobAmp += ((speed > .15 ? Math.min(1, speed / 1.2) * (1 + 1.3 * runK) : 0) - bobAmp) * (1 - Math.exp(-dt * 7));
   const s1 = Math.sin(phase);
   const bobY = (Math.abs(s1) - .6) * .05 * bobAmp;            // 踩地瞬間最低、帶衝擊尖點
@@ -588,6 +797,7 @@ function update(dt) {
   camera.position.set(P.x + crx * bobX, EYE + bobY + br * .006, P.z + crz * bobX);
   camera.rotation.set(C.pitch + bobPitch + jp + Math.sin(t * 1.5 + .9) * .004, C.yaw + bobYaw + jy, C.roll + bobRoll + jr);
   updateLights(dt, t);
+  updateGame(dt, t);
 }
 
 /* ───────────────────────── HUD ───────────────────────── */
@@ -598,7 +808,9 @@ function updateHUD(dt) {
   const d = new Date(), s = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
   if (s !== lastClock) clockEl.textContent = lastClock = s;
   vuT -= dt; if (vuT > 0) return; vuT = .085;
-  const base = 1 + Math.random() * 1.8 + (speed > .15 ? 2 + clamp(speed / 3.9, 0, 1) * 4.5 : 0) + (Math.random() < .06 ? 3 : 0);
+  let base;
+  if (analyser) { analyser.getByteTimeDomainData(vuBuf); let s = 0; for (let i = 0; i < vuBuf.length; i++) { const v = (vuBuf[i] - 128) / 128; s += v * v; } base = .6 + Math.random() * 1.2 + Math.sqrt(s / vuBuf.length) * 34; }
+  else base = 1 + Math.random() * 1.8 + (speed > .15 ? 2 + clamp(speed / 3.9, 0, 1) * 4.5 : 0) + (Math.random() < .06 ? 3 : 0);
   vuL.textContent = bars(clamp(Math.round(base + Math.random() * 2 - 1), 0, 10));
   vuR.textContent = bars(clamp(Math.round(base + Math.random() * 2 - 1), 0, 10));
 }
@@ -606,18 +818,22 @@ function updateHUD(dt) {
 // 偵錯/截圖用：?pose=x,z,yaw°[,pitch°]（可加 &light=0）
 { const q = new URLSearchParams(location.search), ps = q.get('pose');
   if (ps) { const v = ps.split(',').map(Number); P.x = v[0]; P.z = v[1]; P.yaw = C.yaw = (v[2] || 0) * Math.PI / 180; P.pitch = C.pitch = (v[3] || 0) * Math.PI / 180; overlay.classList.add('hide'); }
-  if (q.get('light') === '0') flashOn = false; if (q.get('touch') === '1') enableTouch(); }
+  if (q.get('light') === '0') flashOn = false; if (q.get('touch') === '1') enableTouch();
+  var MANUAL = q.get('manual') === '1'; }
 
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
-  update(dt); updateHUD(dt);
+  if (!MANUAL) { update(dt); updateHUD(dt); }
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderer.setRenderTarget(null); U.uSeed.value.set(Math.random() * 913, Math.random() * 787);
   renderer.render(postScene, postCam);
 }
 requestAnimationFrame(frame);
+// 測試用：?manual=1 時由外部逐幀推進
+window.__dbg = { P, C, M, G, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+  start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; } };
 </script>
 </body>
 </html>
