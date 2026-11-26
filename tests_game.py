@@ -7,11 +7,12 @@ RUN="""
   d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); d.start();
   for(const k of (cfg.keys||[])) d.keys[k]=true;
   let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null;
-  const wps=cfg.wps||null; let wi=0;
+  const wps=cfg.wps||null; let wi=0, tc=null;
   while(t<cfg.secs && d.G.state==='play'){
     if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
       if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
       else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }
+    if(cfg.offAfterChase!==undefined){ if(tc===null && d.M.state==='chase') tc=t; if(tc!==null && t-tc>=cfg.offAfterChase) d.setFlash(false); }
     d.tick(1,1/60); t+=1/60;
     const md=Math.hypot(d.M.x-d.P.x,d.M.z-d.P.z); if(md<minD)minD=md; states.add(d.M.state);
     if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
@@ -27,6 +28,9 @@ T=[
  ("T6 關燈跑步 → 遠距離就被聽到", dict(x=0,z=-0.4,yaw=0,flash=False,keys=["KeyW","ShiftLeft"],secs=6), lambda r: r["firstAlert"] is not None and r["firstAlert"]<4.5),
  ("T7 關燈繞右房間、等牠走過再出來 → 逃出", dict(x=0,z=-0.4,flash=False,secs=120,wps=[[0,-9],[2.6,-9],[2.6,-16.8,"waitpass"],[0.2,-16.8],[-0.2,-27],[-0.85,-27.6]]), lambda r: r["end"]=="win"),
  ("T8 躲房間裡但開著燈 → 牠會找進房間", dict(x=3.4,z=-11.2,yaw=90,flash=True,secs=70), lambda r: r["end"]=="dead"),
+ ("T10 開燈被發現後立刻關燈站著不動(走廊中央) → 牠停下、走開、存活", dict(x=0,z=-3,yaw=0,flash=True,offAfterChase=0.4,secs=60), lambda r: r["end"]=="play" and "chase" in r["states"] and r["minD"]>2),
+ ("T11 [負向] 被發現後不關燈 → 被抓", dict(x=0,z=-3,yaw=0,flash=True,secs=60), lambda r: r["end"]=="dead"),
+ ("T12 衝刺 1.5 秒後才關燈 → 牠在面前停下、存活", dict(x=0.9,z=-3,yaw=0,flash=True,offAfterChase=1.5,secs=60), lambda r: r["end"]=="play" and "chase" in r["states"]),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:
