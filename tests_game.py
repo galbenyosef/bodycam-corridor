@@ -31,6 +31,8 @@ T=[
  ("T10 開燈被發現後立刻關燈站著不動(走廊中央) → 牠停下、走開、存活", dict(x=0,z=-3,yaw=0,flash=True,offAfterChase=0.4,secs=60), lambda r: r["end"]=="play" and "chase" in r["states"] and r["minD"]>2),
  ("T11 [負向] 被發現後不關燈 → 被抓", dict(x=0,z=-3,yaw=0,flash=True,secs=60), lambda r: r["end"]=="dead"),
  ("T12 衝刺 1.5 秒後才關燈 → 牠在面前停下、存活", dict(x=0.9,z=-3,yaw=0,flash=True,offAfterChase=1.5,secs=60), lambda r: r["end"]=="play" and "chase" in r["states"]),
+ ("T13 關燈躡手躡腳貼左牆一路走到出口,和牠擦身而過 → 沒被聽到、逃出", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW","KeyC"],secs=60), lambda r: r["end"]=="win" and r["states"]==["patrol"] and r["minD"]<1.3),
+ ("T14 [負向] 同一路線改用走的 → 擦身時被聽到(目前仍驚險走得掉,難度待定)", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW"],secs=60), lambda r: "invest" in r["states"]),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:

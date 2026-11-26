@@ -61,9 +61,9 @@ R <span id="vuR">□□□□□□□□□□</span></div>
   <h2 id="ovS">● 點一下開始</h2>
   <p style="color:#e9e9e9">逃出去：走廊盡頭左側，有綠燈的那扇門。</p>
   <p>路上有東西在巡邏。<b>燈光照到牠，牠會衝過來</b>；燈開著，牠也會慢慢靠近。</p>
-  <p><b>關燈、站著不動</b>，牠就察覺不到你，追到一半也會停下。走路要很近才會被聽到，跑步遠遠就會被聽到。</p>
-  <p style="margin-top:1.2em"><b>電腦</b>　滑鼠看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>F</b> 手電筒　<b>Esc</b> 暫停</p>
-  <p><b>手機</b>　左下搖桿＝移動　右半邊拖曳＝轉視角　下方 LIGHT＝手電筒　建議戴耳機</p>
+  <p><b>關燈、站著不動</b>，牠就察覺不到你，追到一半也會停下。走路要很近才會被聽到，跑步遠遠就會被聽到，<b>躡手躡腳</b>完全沒聲音。</p>
+  <p style="margin-top:1.2em"><b>電腦</b>　滑鼠看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>C</b> 躡手躡腳　<b>F</b> 手電筒　<b>Esc</b> 暫停</p>
+  <p><b>手機</b>　左下搖桿＝輕推躡手躡腳、推到底走路　右半邊拖曳＝轉視角　下方 LIGHT＝手電筒　建議戴耳機</p>
 </div>
 
 <script type="module">
@@ -537,7 +537,8 @@ canvas.addEventListener('touchmove', e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joy.id) {
       let dx = (t.clientX - joy.sx) / 55, dy = (t.clientY - joy.sy) / 55; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-      joy.x = dx; joy.y = -dy; joy.run = false; joyEl.firstChild.style.transform = `translate(${dx * 35}px,${dy * 35}px)`;
+      const jm = l < .12 ? 0 : l < .7 ? .44 / l : 1 / Math.min(l, 1);   // 輕推＝躡手躡腳，推到底＝走路
+      joy.x = dx * jm; joy.y = -dy * jm; joy.run = false; joyEl.firstChild.style.opacity = l >= .7 ? 1 : .45; joyEl.firstChild.style.transform = `translate(${dx * 35}px,${dy * 35}px)`;
     } else if (t.identifier === look.id) {
       P.yaw -= (t.clientX - look.x) * 0.0048; P.pitch = clamp(P.pitch - (t.clientY - look.y) * 0.0042, -1.25, 1.25); look.x = t.clientX; look.y = t.clientY;
     }
@@ -621,7 +622,22 @@ function tone(f0, f1, gain, dur, type = 'sine', pan = 0) {
 }
 const sfxClick = () => burst(2800, 3, .25, .025);
 const sfxStep = run => { burst(run ? 210 : 290, .7, run ? .42 : .17, run ? .12 : .09, 'lowpass'); if (run) tone(90, 45, .12, .09); };
-const sfxDeath = () => { burst(700, .4, .9, 1.1); tone(180, 30, .6, 1.0, 'sawtooth'); };
+function sfxDeath() {                                             // 人的尖叫：鋸齒波聲帶 + 三個共振峰 + 沙啞顫動，最後被雜訊切斷
+  if (!AC) return; const t = AC.currentTime, dur = 1.35;
+  const out = AC.createGain(); out.gain.setValueAtTime(.0001, t); out.gain.exponentialRampToValueAtTime(.95, t + .05); out.gain.setValueAtTime(.95, t + dur - .12); out.gain.exponentialRampToValueAtTime(.0008, t + dur); out.connect(master);
+  const sh = AC.createWaveShaper(), cv = new Float32Array(257); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 3.2); } sh.curve = cv; sh.connect(out);
+  const voice = AC.createGain(); voice.gain.value = .55;
+  const rough = AC.createOscillator(), rg = AC.createGain(); rough.frequency.setValueAtTime(58, t); rough.frequency.linearRampToValueAtTime(83, t + dur); rg.gain.value = .38; rough.connect(rg); rg.connect(voice.gain);
+  const vib = AC.createOscillator(), vg = AC.createGain(); vib.frequency.value = 6.5; vg.gain.setValueAtTime(4, t); vg.gain.linearRampToValueAtTime(38, t + dur);
+  vib.connect(vg);
+  for (const det of [0, 9, -13]) { const o = AC.createOscillator(); o.type = 'sawtooth'; o.detune.value = det;
+    o.frequency.setValueAtTime(410, t); o.frequency.exponentialRampToValueAtTime(880, t + .16); o.frequency.exponentialRampToValueAtTime(1010, t + .55); o.frequency.exponentialRampToValueAtTime(690, t + dur);
+    vg.connect(o.frequency); o.connect(voice); o.start(t); o.stop(t + dur + .05); }
+  const br = AC.createBufferSource(); br.buffer = noiseBuf; br.loop = true; const brg = AC.createGain(); brg.gain.value = .16; br.connect(brg); brg.connect(voice); br.start(t, Math.random()); br.stop(t + dur + .05);
+  for (const [f, q, g] of [[1150, 5, 1], [1750, 7, .7], [3100, 8, .45]]) { const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(f * .85, t); bp.frequency.linearRampToValueAtTime(f, t + .15); bp.Q.value = q; const g2 = AC.createGain(); g2.gain.value = g; voice.connect(bp); bp.connect(g2); g2.connect(sh); }
+  rough.start(t); vib.start(t); rough.stop(t + dur + .05); vib.stop(t + dur + .05);
+  burst(900, .3, .35, .09);                                        // 被抓到那一下的撞擊
+}
 const sfxWin = () => { tone(330, 660, .2, .8); burst(400, .6, .15, .8, 'lowpass'); };
 
 /* ───────────────────────── 出口 ───────────────────────── */
@@ -673,7 +689,7 @@ function updateMonster(dt) {
   M.age += dt;
   let dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
   const los = segClear(M.x, M.z, P.x, P.z, .03);
-  const noiseR = speed > 2.6 ? 9 : speed > .4 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、不動＝無聲
+  const noiseR = speed > 2.6 ? 9 : speed > 1.0 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、躡手躡腳或不動＝無聲
   let lit = false;
   if (flashOn && los && d < 13) {                                    // 光錐有沒有照到牠
     const dot = (Math.sin(C.yaw) * dx + Math.cos(C.yaw) * dz) / Math.max(d, 1e-3) * Math.cos(C.pitch);
@@ -685,7 +701,7 @@ function updateMonster(dt) {
   else if (M.state === 'chase') { if ((flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; M.lost = 0; } else if (!flashOn && (M.lost += dt) > .7) giveUp(); }
   else {
     let sp = 0;
-    if (noiseR && d < noiseR) sp = speed > 2.6 ? 2.4 : 1.5;
+    if (noiseR && d < noiseR) sp = speed > 2.6 ? 2.4 : 2.1;
     else if (flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
     if (sp) { M.state = 'invest'; M.tx = P.x; M.tz = P.z; M.isp = sp; M.wait = 2.6; M.age = 0; M.lost = 0; }
     else if (M.state === 'invest' && M.isp > 0 && !flashOn && (M.lost += dt) > 1.2) giveUp();
@@ -744,6 +760,7 @@ function update(dt) {
     ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
     iy = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + joy.y;
     run = !!(keys.ShiftLeft || keys.ShiftRight || joy.run);
+    if (keys.KeyC && !run) { ix *= .44; iy *= .44; }               // 躡手躡腳：0.75 m/s，沒有聲音
   }
   const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
   const sp = run ? 3.9 : 1.7, fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
@@ -756,7 +773,7 @@ function update(dt) {
   const sN = clamp(speed / 3.9, 0, 1), runK = clamp((speed - 1.7) / 2.2, 0, 1);
   const ph0 = Math.floor(phase / Math.PI);
   if (speed > .15) phase += (1.25 + sN * 1.8) * Math.PI * dt;
-  if (Math.floor(phase / Math.PI) !== ph0) sfxStep(speed > 2.6);
+  if (Math.floor(phase / Math.PI) !== ph0 && speed > 1.0) sfxStep(speed > 2.6);
   bobAmp += ((speed > .15 ? Math.min(1, speed / 1.2) * (1 + 1.3 * runK) : 0) - bobAmp) * (1 - Math.exp(-dt * 7));
   const s1 = Math.sin(phase);
   const bobY = (Math.abs(s1) - .6) * .05 * bobAmp;            // 踩地瞬間最低、帶衝擊尖點
