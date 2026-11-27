@@ -435,7 +435,7 @@ function updateLights(dt, t) {
 }
 
 /* ───────────── 鏡頭後製：魚眼 / 色差 / 雜訊 / 暗角 / ACES ───────────── */
-const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true, samples: isTouch ? 0 : 4,
+const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true, samples: isTouch ? 2 : 4,
   minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
 const U = { tDiffuse: { value: rt.texture }, uAspect: { value: 1 }, uK: { value: .5 }, uTan: { value: .7 }, uExposure: { value: 1.15 }, uGrain: { value: 1 }, uGlitch: { value: 0 }, uSeed: { value: new THREE.Vector2() } };
 const postMat = new THREE.ShaderMaterial({
@@ -483,8 +483,10 @@ const postMat = new THREE.ShaderMaterial({
 const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat); m.frustumCulled = false; postScene.add(m); }
 
+// 手機畫質：先用高解析度開始，量到幀率不夠（連續 2 秒平均低於 38 fps）才一級一級往下降，不會再升回去
+const QL = [1, .82, .66, .5]; let qi = 0, qT = 0, qN = 0;
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, 1.5), ss = isTouch ? 1 : 1.2;
+  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, isTouch ? 2 : 1.5), ss = isTouch ? QL[qi] : 1.2;
   renderer.setPixelRatio(pr); renderer.setSize(w, h);
   rt.setSize(Math.round(w * pr * ss), Math.round(h * pr * ss));
   const a = w / h, k = (59 * Math.PI / 180) / Math.hypot(a, 1);          // 對角 118°
@@ -994,6 +996,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
   if (!MANUAL) { update(dt); updateHUD(dt); }
+  if (isTouch && playing && !MANUAL) { qT += (now - (frame.p || now)) / 1000; qN++; if (qT > 2) { if (qN / qT < 38 && qi < QL.length - 1) { qi++; resize(); } qT = qN = 0; } }
+  frame.p = now;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderer.setRenderTarget(null); U.uSeed.value.set(Math.random() * 913, Math.random() * 787);
   renderer.render(postScene, postCam);
@@ -1001,7 +1005,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
 window.__dbg = { P, C, M, G, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
-  start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, audio() { initAudio(); return !!(AC && BR.n); } };
+  start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
 </html>
