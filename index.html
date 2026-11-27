@@ -74,12 +74,14 @@ R <span id="vuR">□□□□□□□□□□</span></div>
 
 <div id="start">
   <h1 id="ovT">BODYCAM</h1>
-  <h2 id="ovS">● 點一下開始</h2>
+  <h2 id="ovS"></h2>
   <p id="ovH"></p>
-  <p id="rot">請把手機橫放</p>
-  <p class="goal" style="color:#e9e9e9">目標只有一個：活下來。</p>
-  <p class="pc" style="margin-top:1.1em"><b>滑鼠</b> 轉頭　<b>WASD</b> 走　<b>Shift</b> 跑　<b>C</b> 無聲慢走　<b>F</b> 開關燈　<b>Esc</b> 暫停</p>
-  <p class="ph" style="margin-top:.9em"><b>搖桿</b> 輕推＝無聲慢走，推滿＝走路　<b>右側滑動</b> 轉頭　<b>LIGHT</b> 開關燈</p>
+  <p id="rot"></p>
+  <p class="goal" id="tGoal" style="color:#e9e9e9"></p>
+  <p class="r pc" id="tTipPc"></p>
+  <p class="r ph" id="tTipPh"></p>
+  <p class="pc" id="tPc" style="margin-top:1.1em"></p>
+  <p class="ph" id="tPh" style="margin-top:.9em"></p>
 </div>
 
 <script type="module">
@@ -89,6 +91,21 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, t) => a + (b - a) * t;
+
+/* ───────────────────────── 語言：依瀏覽器語言自動選，網址加 ?lang=en 可指定 ───────────────────────── */
+const L10N = {"zh-TW":{"start":"● 點一下開始","resume":"● 點一下繼續","dead":"● 你已經死亡 — 點一下重來","win":"● 你逃出來了 — 點一下再玩一次","goal":"目標只有一個：活下來。","tip_pc":"請開啟聲音，建議戴耳機。","tip_ph":"手機橫放、開啟音量，建議戴耳機。","rotate":"請把手機橫放","pc_mouse":"滑鼠","pc_look":"轉頭","pc_move":"走","pc_run":"跑","pc_sneak":"無聲慢走","pc_light":"開關燈","pc_pause":"暫停","ph_stick":"搖桿","ph_stick_desc":"輕推＝無聲慢走，推滿＝走路","ph_swipe":"右側滑動","ph_swipe_desc":"轉頭","ph_light_desc":"開關燈","combo":"第 {n} 組／共 15 組　這一班有 {k} 種","r_crawler_light":"光把牠請來。牠停下時，耳朵還醒著。","r_crawler_dark":"黑暗藏得住你的樣子，藏不住你的腳步。","r_blind":"牠沒看見你，卻聽完了你的路。","r_fearer":"最後一格亮著時，牠還在原地。","r_puddle":"地上那一灘，是有主人的。","r_rush":"最後那一個，是跟著光來的。","r_wake":"有些東西，不去照牠就不會醒。"},"en":{"start":"● Click / tap to start","resume":"● Click / tap to resume","dead":"● You died — Click / tap to retry","win":"● You escaped — Click / tap to play again","goal":"One goal: survive.","tip_pc":"Sound on. Headphones recommended.","tip_ph":"Phone sideways. Sound on. Headphones recommended.","rotate":"Turn your phone sideways","pc_mouse":"Mouse","pc_look":"Look","pc_move":"Walk","pc_run":"Run","pc_sneak":"Silent walk","pc_light":"Light on/off","pc_pause":"Pause","ph_stick":"Stick","ph_stick_desc":"Light push = silent walk; full push = walk","ph_swipe":"Swipe on right","ph_swipe_desc":"Look","ph_light_desc":"Light on/off","combo":"Set {n} / 15 · {k} kinds on this shift","r_crawler_light":"The light invited it in. It stopped. Its ears didn't.","r_crawler_dark":"The dark hid your face. It couldn't hide your footsteps.","r_blind":"It never saw you. It heard every turn you took.","r_fearer":"In the last lit frame, it was still in place.","r_puddle":"That puddle belonged to something.","r_rush":"The last one came following the light.","r_wake":"Some things sleep until the light finds them."},"ja":{"start":"● クリック／タップで開始","resume":"● クリック／タップで再開","dead":"● 死亡 — クリック／タップでやり直す","win":"● 脱出成功 — クリック／タップでもう一度","goal":"目的は一つ。生き延びる。","tip_pc":"音声オン。イヤホン推奨。","tip_ph":"スマホは横向き。音声オン。イヤホン推奨。","rotate":"スマホを横向きにしてください","pc_mouse":"マウス","pc_look":"視点移動","pc_move":"歩く","pc_run":"走る","pc_sneak":"静かに歩く","pc_light":"ライト切替","pc_pause":"一時停止","ph_stick":"スティック","ph_stick_desc":"浅く倒す＝静かに歩く、深く倒す＝歩く","ph_swipe":"右側をスワイプ","ph_swipe_desc":"視点移動","ph_light_desc":"ライト切替","combo":"組合せ {n}／15　今回の当直は {k} 種","r_crawler_light":"光が招いた。足を止めても、耳は眠らなかった。","r_crawler_dark":"闇は姿を隠した。足音までは隠せなかった。","r_blind":"姿は見られていない。来た道は、すべて聞かれていた。","r_fearer":"最後の明るいコマでは、まだ同じ場所にいた。","r_puddle":"あの水たまりには、持ち主がいた。","r_rush":"最後の一体は、光をたどって来た。","r_wake":"光に触れなければ、眠ったままのものもいる。"},"fr":{"start":"● Cliquer / toucher : commencer","resume":"● Cliquer / toucher : reprendre","dead":"● Mort — Cliquer / toucher : réessayer","win":"● Évasion — Cliquer / toucher : rejouer","goal":"Un seul but : survivre.","tip_pc":"Son activé. Casque conseillé.","tip_ph":"Mode paysage. Son activé. Casque conseillé.","rotate":"Tournez le téléphone à l’horizontale","pc_mouse":"Souris","pc_look":"Regarder","pc_move":"Marcher","pc_run":"Courir","pc_sneak":"Pas silencieux","pc_light":"Lampe marche/arrêt","pc_pause":"Pause","ph_stick":"Joystick","ph_stick_desc":"Peu incliné = pas silencieux ; à fond = marche","ph_swipe":"Glisser côté droit","ph_swipe_desc":"Regarder","ph_light_desc":"Lampe marche/arrêt","combo":"Combinaison {n} / 15 · {k} espèces cette nuit","r_crawler_light":"La lumière l’a invité. À l’arrêt, ses oreilles veillaient encore.","r_crawler_dark":"Le noir a caché ta silhouette. Pas tes pas.","r_blind":"Sans te voir, il a entendu tout ton chemin.","r_fearer":"Sur la dernière image éclairée, rien n’avait bougé.","r_puddle":"Cette flaque avait un propriétaire.","r_rush":"Le dernier a suivi la lumière jusqu’ici.","r_wake":"Certaines choses dorment tant que la lumière les ignore."},"es":{"start":"● Clic / toque para empezar","resume":"● Clic / toque para continuar","dead":"● Has muerto — Clic / toque: reintentar","win":"● Escapaste — Clic / toque: otra partida","goal":"Un solo objetivo: sobrevivir.","tip_pc":"Activa el sonido. Se recomiendan auriculares.","tip_ph":"Móvil en horizontal. Sonido activo. Mejor con auriculares.","rotate":"Pon el móvil en horizontal","pc_mouse":"Ratón","pc_look":"Mirar","pc_move":"Caminar","pc_run":"Correr","pc_sneak":"Paso silencioso","pc_light":"Luz sí/no","pc_pause":"Pausa","ph_stick":"Palanca","ph_stick_desc":"Poco = paso silencioso; a fondo = caminar","ph_swipe":"Deslizar en zona derecha","ph_swipe_desc":"Mirar","ph_light_desc":"Luz sí/no","combo":"Combinación {n} / 15 · {k} tipos en este turno","r_crawler_light":"La luz lo invitó. Se detuvo, pero sus oídos siguieron despiertos.","r_crawler_dark":"La oscuridad ocultó tu figura. Tus pasos quedaron fuera.","r_blind":"No te vio. Escuchó todo tu recorrido.","r_fearer":"En el último fotograma con luz, seguía en su sitio.","r_puddle":"Aquel charco tenía dueño.","r_rush":"El último llegó siguiendo la luz.","r_wake":"Hay cosas que duermen hasta que la luz las encuentra."},"de":{"start":"● Klicken / tippen: Start","resume":"● Klicken / tippen: Weiter","dead":"● Tot — Klicken / tippen: Neustart","win":"● Entkommen — Klicken / tippen: Noch mal","goal":"Nur ein Ziel: Überleben.","tip_pc":"Ton an. Kopfhörer empfohlen.","tip_ph":"Handy quer. Ton an. Kopfhörer empfohlen.","rotate":"Handy quer halten","pc_mouse":"Maus","pc_look":"Umsehen","pc_move":"Gehen","pc_run":"Rennen","pc_sneak":"Lautlos gehen","pc_light":"Licht an/aus","pc_pause":"Pause","ph_stick":"Stick","ph_stick_desc":"Leicht = lautlos gehen; voll = gehen","ph_swipe":"Rechte Seite: Wischen","ph_swipe_desc":"Umsehen","ph_light_desc":"Licht an/aus","combo":"Kombination {n} / 15 · {k} Arten in dieser Schicht","r_crawler_light":"Das Licht lud es ein. Es hielt an. Seine Ohren wachten weiter.","r_crawler_dark":"Das Dunkel verbarg deine Gestalt. Deine Schritte blieben hörbar.","r_blind":"Es sah dich nie. Deinen Weg hörte es bis zum Ende.","r_fearer":"Im letzten hellen Einzelbild war es noch an seinem Platz.","r_puddle":"Die Pfütze hatte einen Besitzer.","r_rush":"Das letzte folgte dem Licht hierher.","r_wake":"Manches schläft, bis das Licht es findet."},"zh-CN":{"start":"● 点一下开始","resume":"● 点一下继续","dead":"● 你已死亡 — 点一下重来","win":"● 你逃出来了 — 点一下再玩一次","goal":"只有一个目标：活下去。","tip_pc":"请打开声音，建议戴耳机。","tip_ph":"手机横屏、打开声音，建议戴耳机。","rotate":"请将手机横放","pc_mouse":"鼠标","pc_look":"转头","pc_move":"行走","pc_run":"奔跑","pc_sneak":"无声慢走","pc_light":"开关灯","pc_pause":"暂停","ph_stick":"摇杆","ph_stick_desc":"轻推＝无声慢走，推满＝行走","ph_swipe":"滑动右侧","ph_swipe_desc":"转头","ph_light_desc":"开关灯","combo":"第 {n} 组／共 15 组　本班有 {k} 种","r_crawler_light":"光把它请来了。它停下了，耳朵却还醒着。","r_crawler_dark":"黑暗藏住了你的身影，却藏不住你的脚步。","r_blind":"它没见过你的模样，却听完了你走的路。","r_fearer":"最后一帧有光时，它还在原地。","r_puddle":"地上那一摊，是有主人的。","r_rush":"最后那个，是循着光来的。","r_wake":"有些东西，光不碰到它，就不会醒。"}};
+function pickLang() {
+  const c = [new URLSearchParams(location.search).get('lang'), ...(navigator.languages || []), navigator.language].filter(Boolean);
+  for (const x of c) { const l = x.toLowerCase(); if (l.startsWith('zh')) return /hans|cn|sg|my/.test(l) ? 'zh-CN' : 'zh-TW'; const m = Object.keys(L10N).find(k => k === l.slice(0, 2)); if (m) return m; }
+  return 'en';
+}
+const LANG = pickLang(), tr = k => L10N[LANG][k];
+{ const $ = id => document.getElementById(id), T = L10N[LANG], sp = '\u3000';
+  document.documentElement.lang = LANG === 'zh-TW' ? 'zh-Hant' : LANG === 'zh-CN' ? 'zh-Hans' : LANG;
+  $('ovS').textContent = T.start; $('rot').textContent = T.rotate; $('tGoal').textContent = T.goal; $('tTipPc').textContent = T.tip_pc; $('tTipPh').textContent = T.tip_ph;
+  const row = (el, a) => { el.textContent = ''; a.forEach(([k, d], i) => { if (i) el.append(sp); const b = document.createElement('b'); b.textContent = k; el.append(b, ' ' + d); }); };
+  row($('tPc'), [[T.pc_mouse, T.pc_look], ['WASD', T.pc_move], ['Shift', T.pc_run], ['C', T.pc_sneak], ['F', T.pc_light], ['Esc', T.pc_pause]]);
+  row($('tPh'), [[T.ph_stick, T.ph_stick_desc], [T.ph_swipe, T.ph_swipe_desc], ['LIGHT', T.ph_light_desc]]); }
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const rnd = mulberry32(4417);
@@ -511,7 +528,7 @@ function resize() {
   camera.aspect = a; camera.fov = 2 * Math.atan(T) * 180 / Math.PI; camera.updateProjectionMatrix();
   U.uAspect.value = a; U.uK.value = k; U.uTan.value = T;
 }
-addEventListener('resize', () => { resize(); G.redraw = true; if (touchMode && innerHeight > innerWidth && playing && G.state === 'play') { playing = false; joy.x = joy.y = 0; setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); } }); resize();
+addEventListener('resize', () => { resize(); G.redraw = true; if (touchMode && innerHeight > innerWidth && playing && G.state === 'play') { playing = false; joy.x = joy.y = 0; setOverlay('PAUSED', tr('resume')); overlay.classList.remove('hide'); } }); resize();
 
 /* ───────────────────────── 輸入 ───────────────────────── */
 const P = { x: 0, z: -0.4, yaw: 0, pitch: 0, vx: 0, vz: 0 }, C = { yaw: 0, pitch: 0, roll: 0 };
@@ -535,7 +552,7 @@ overlay.addEventListener('click', () => {
 document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === canvas;
   if (was && !locked && (G.state === 'dying' || G.state === 'exit')) return;
-  if (was && !locked) { playing = false; if (G.state === 'play') setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
+  if (was && !locked) { playing = false; if (G.state === 'play') setOverlay('PAUSED', tr('resume')); overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
 });
 addEventListener('mousemove', e => {
   if (!playing || !(locked || (e.buttons & 1))) return;
@@ -866,7 +883,7 @@ function resetMonsters() {
 function setOverlay(t, s) { overlay.classList.toggle('dead', t === 'SIGNAL LOST'); overlay.classList.toggle('win', t === 'ESCAPED'); overlay.classList.toggle('pause', t === 'PAUSED'); document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
 function endGame(kind) {
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
-  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : G.dL && G.dL.why === 'rush' ? '最後那一個，是跟著光來的。' : '有些東西，不去照牠就不會醒。') : [flashOn ? '光把牠請來。牠停下時，耳朵還醒著。' : '黑暗藏得住你的樣子，藏不住你的腳步。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][G.dM ? G.dM.type : 0] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); const mk = COMBOS[COMBO - 1]; document.getElementById('ovH').textContent = '第 ' + COMBO + ' 組／共 15 組　這一班有 ' + [0, 1, 2, 3].filter(i => mk >> i & 1).length + ' 種'; }
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', tr('dead')); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = tr(G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? 'r_puddle' : G.dL && G.dL.why === 'rush' ? 'r_rush' : 'r_wake') : [flashOn ? 'r_crawler_light' : 'r_crawler_dark', 'r_blind', 'r_fearer'][G.dM ? G.dM.type : 0]) || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', tr('win')); sfxWin(); const mk = COMBOS[COMBO - 1]; document.getElementById('ovH').textContent = tr('combo').replace('{n}', COMBO).replace('{k}', [0, 1, 2, 3].filter(i => mk >> i & 1).length); }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   if (kind !== 'dead') overlay.classList.remove('hide');             // 死亡：先定格一下才出字（見 frame）
 }
@@ -1238,7 +1255,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
 COMBO = pickCombo(); resetMonsters(); resetLurker();
-window.__dbg = { P, C, get M() { return ACT[0] || MS[0]; }, MS, ACT, G, LKS, get LK() { return LKS[0]; }, get type() { return COMBO <= 4 ? COMBO - 1 : -1; }, get combo() { return COMBO; }, setType(n) { FORCE = n + 1; resetGame(); }, setCombo(k) { FORCE = k; resetGame(); }, comboAt, COMBOS, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, get LIMB() { return (ACT[0] || MS[0]).LIMB; }, get mon() { return (ACT[0] || MS[0]).mon; }, get monParts() { return (ACT[0] || MS[0]).parts; }, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+window.__dbg = { LANG, L10N, pickLang, P, C, get M() { return ACT[0] || MS[0]; }, MS, ACT, G, LKS, get LK() { return LKS[0]; }, get type() { return COMBO <= 4 ? COMBO - 1 : -1; }, get combo() { return COMBO; }, setType(n) { FORCE = n + 1; resetGame(); }, setCombo(k) { FORCE = k; resetGame(); }, comboAt, COMBOS, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, get LIMB() { return (ACT[0] || MS[0]).LIMB; }, get mon() { return (ACT[0] || MS[0]).mon; }, get monParts() { return (ACT[0] || MS[0]).parts; }, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
