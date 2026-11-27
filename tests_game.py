@@ -6,18 +6,19 @@ RUN="""
 (cfg)=>{ const d=window.__dbg; d.reset(); for(const k in d.keys) d.keys[k]=false;
   d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); d.start();
   for(const k of (cfg.keys||[])) d.keys[k]=true;
-  let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null;
+  let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null;
   const wps=cfg.wps||null; let wi=0, tc=null;
   while(t<cfg.secs && d.G.state==='play'){
     if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
       if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
       else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }
     if(cfg.offAfterChase!==undefined){ if(tc===null && d.M.state==='chase') tc=t; if(tc!==null && t-tc>=cfg.offAfterChase) d.setFlash(false); }
-    d.tick(1,1/60); t+=1/60;
+    pm=[d.M.x,d.M.z]; d.tick(1,1/60); t+=1/60;
     const md=Math.hypot(d.M.x-d.P.x,d.M.z-d.P.z); if(md<minD)minD=md; states.add(d.M.state);
+    if(Math.hypot(d.M.x-pm[0],d.M.z-pm[1])>0.3){ jumps++; if(!(d.M.flk>0)||!d.flash) badJump++; if(md<minJumpD) minJumpD=md; }
     if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
   }
-  return {end:d.G.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
+  return {end:d.G.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
 }"""
 T=[
  ("T1 關燈貼牆不動,牠走過去 → 存活", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["end"]=="play" and r["minD"]<1.2 and r["states"]==["patrol"]),
@@ -33,6 +34,8 @@ T=[
  ("T12 衝刺 1.5 秒後才關燈 → 牠在面前停下、存活", dict(x=0.9,z=-3,yaw=0,flash=True,offAfterChase=1.5,secs=60), lambda r: r["end"]=="play" and "chase" in r["states"]),
  ("T13 關燈躡手躡腳貼左牆一路走到出口,和牠擦身而過 → 沒被聽到、逃出", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW","KeyC"],secs=60), lambda r: r["end"]=="win" and r["states"]==["patrol"] and r["minD"]<1.3),
  ("T14 [負向] 同一路線改用走的 → 擦身時被聽到(目前仍驚險走得掉,難度待定)", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW"],secs=60), lambda r: "invest" in r["states"]),
+ ("T15 開燈照著牠(遠處)→ 燈會閃、牠趁閃黑跳近,且只在閃黑時跳、不跳進 2.5m 內", dict(x=0,z=-3,yaw=0,flash=True,secs=60), lambda r: r["jumps"]>=1 and r["badJump"]==0 and r["minJumpD"]>=2.5),
+ ("T16 [負向] 全程關燈 → 牠完全不會瞬移", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["jumps"]==0),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:

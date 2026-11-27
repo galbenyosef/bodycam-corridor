@@ -429,7 +429,7 @@ function updateLights(dt, t) {
   const b = .5 + .5 * Math.sin(t * .85), rv = .12 + .88 * b * b;
   redLight.intensity = 7 * rv; redMat.color.setRGB(6 * rv + .15, .12 * rv, .05 * rv);
   // 手電筒：手持微晃
-  flash.intensity = flashOn ? FLASH_I * (.985 + .015 * Math.sin(t * 43)) : 0;
+  flash.intensity = flashOn && !(M.flk > 0) ? FLASH_I * (.985 + .015 * Math.sin(t * 43)) : 0;
   flash.target.position.x = .02 + Math.sin(t * 1.3) * .012 + Math.sin(t * 3.1) * .006;
   flash.target.position.y = -.04 + Math.sin(t * 1.7 + 1) * .01;
 }
@@ -652,7 +652,7 @@ box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
 const G = { state: 'title' }, MR = 0.34, CATCH = 0.62;
 let mrnd = mulberry32(99), glitch = 0, gain = 1.15;
 const M = {};
-function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0 }); }
+function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0 }); }
 resetMonster();
 const mon = new THREE.Group(), monParts = {};
 {
@@ -686,7 +686,7 @@ function endGame(kind) {
 function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; resetMonster(); }
 
 function updateMonster(dt) {
-  M.age += dt;
+  M.age += dt; if (M.flk > 0) M.flk -= dt;
   let dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
   const los = segClear(M.x, M.z, P.x, P.z, .03);
   const noiseR = speed > 2.6 ? 9 : speed > 1.0 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、躡手躡腳或不動＝無聲
@@ -709,7 +709,7 @@ function updateMonster(dt) {
   let gx, gz, sp;
   if (M.state === 'patrol') { gx = 0; gz = M.dir < 0 ? -25 : -8; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
   else if (M.state === 'invest') { gx = M.tx; gz = M.tz; sp = M.isp; }
-  else { gx = M.tx; gz = M.tz; sp = 3.4; if (M.alert > 0) { M.alert -= dt; sp = 0; } }
+  else { gx = M.tx; gz = M.tz; sp = 3.4; if (M.alert > 0) { M.alert -= dt; sp = 0; if (M.alert <= 0) M.fcd = 0; } }
   if (Math.hypot(gx - M.x, gz - M.z) < .45) {
     if (M.state === 'patrol') { if (sp > 0) { M.dir = -M.dir; M.wait = 1 + mrnd() * 2.5; } }
     else if (M.state === 'invest') { M.wait -= dt; if (M.wait <= 0) { M.state = 'patrol'; M.wait = .6; M.path = []; } }
@@ -718,10 +718,20 @@ function updateMonster(dt) {
   } else if (M.state === 'invest' && M.age > 14) { M.state = 'patrol'; M.wait = .6; M.path = []; }
   if (sp > 0) {
     M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
-    let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
-    const wx = w[0] - M.x, wz = w[1] - M.z, wl = Math.hypot(wx, wz) || 1, st = Math.min(sp * dt, wl);
-    M.x += wx / wl * st; M.z += wz / wl * st; collide(M, MR);
+    const move = (dist) => {
+      let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
+      const wx = w[0] - M.x, wz = w[1] - M.z, wl = Math.hypot(wx, wz) || 1, st = Math.min(dist, wl);
+      M.x += wx / wl * st; M.z += wz / wl * st; collide(M, MR); return [wx, wz];
+    };
+    // 拖著一條腿的步伐：一步猛地往前、一步幾乎停住（平均速度不變）；衝刺時不套用
+    const [wx, wz] = move(sp * dt * (M.state === 'chase' ? 1 : 1 + .75 * Math.sin(M.phase)));
     let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
+    // 手電筒被牠干擾：燈照得到牠的時候會閃黑一瞬間，亮回來牠已經更近（不會跳進 2.6 公尺內）
+    M.fcd -= dt;
+    if (flashOn && los && d < 14 && M.state !== 'patrol' && M.fcd <= 0 && M.flk <= 0) {
+      M.flk = .09 + mrnd() * .08; M.fcd = 1.6 + mrnd() * 2.2;
+      for (let j = Math.min(1.4, d - 2.6); j > 0; j -= .2) move(Math.min(.2, j));
+    }
     M.phase += sp / .7 * Math.PI * dt;
   } else if (M.state === 'chase') { let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -9 * dt, 9 * dt); }
   M.v += (sp - M.v) * (1 - Math.exp(-dt * 8));
@@ -733,14 +743,20 @@ function updateGame(dt, t) {
     updateMonster(dt);
     if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) endGame('win');
   }
-  // 怪物外觀：僵硬的步伐、垂著的長手臂；衝刺時手往前伸
-  const ch = M.state === 'chase' ? 1 : 0, sw = Math.sin(M.phase), k = Math.min(1, M.v / .8);
+  // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
+  const chase = M.state === 'chase', ch = chase ? 1 : 0, sw = Math.sin(M.phase), k = Math.min(1, M.v / .8);
+  const cr = M.crawl += ((chase && M.alert <= 0 ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
+  const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  const th = -1.05 * cr, hip = mix(.88, .66, cr);
   mon.position.set(M.x, Math.abs(sw) * .03 * k, M.z); mon.rotation.y = M.yaw;
-  monParts.legL.rotation.x = sw * .5 * k; monParts.legR.rotation.x = -sw * .5 * k;
-  monParts.armL.rotation.x = mix(-sw * .22 * k + .12, 1.25 + sw * .15, ch); monParts.armR.rotation.x = mix(sw * .22 * k + .05, 1.4 - sw * .15, ch);
-  monParts.armL.rotation.z = -.08; monParts.armR.rotation.z = .12;
-  monParts.body.rotation.x = mix(.0, -.22, ch); monParts.body.rotation.z = Math.sin(M.phase) * .05 * k + Math.sin(t * .9) * .02;
-  monParts.head.rotation.z = Math.sin(t * 1.3) * .12 + (Math.sin(t * 23) > .96 ? .35 : 0);
+  monParts.body.rotation.x = th; monParts.body.position.set(0, hip - .88 * Math.cos(th), -.88 * Math.sin(th));
+  monParts.body.rotation.z = sw * .07 * k + Math.sin(t * .9) * .02 + (hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0);
+  for (const [leg, sg] of [[monParts.legL, 1], [monParts.legR, -1]]) { leg.position.y = hip; leg.rotation.x = mix(sg * sw * .5 * k, -.95 + sg * sw * .28, cr); }
+  monParts.armL.rotation.x = mix(-sw * .22 * k + .12, 1.6 + sw * .32, cr); monParts.armR.rotation.x = mix(sw * .22 * k + .05, 1.6 - sw * .32, cr);
+  monParts.armL.rotation.z = mix(-.08, -.42, cr); monParts.armR.rotation.z = mix(.12, .42, cr);
+  const hn = Math.floor(t * 1.8), htT = chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
+  M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
+  monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = .95 * cr;
   monParts.head.rotation.y = M.state === 'invest' && M.v < .1 ? Math.sin(t * 1.7) * .9 : 0;
   // 畫面干擾：牠越近越嚴重
   const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
