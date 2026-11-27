@@ -449,7 +449,7 @@ function updateLights(dt, t) {
   const b = .5 + .5 * Math.sin(t * .85), rv = .12 + .88 * b * b;
   redLight.intensity = 7 * rv; redMat.color.setRGB(6 * rv + .15, .12 * rv, .05 * rv);
   // 手電筒：手持微晃
-  flash.intensity = G.dk ? FLASH_I * (G.dk === 'mon' ? .55 : .3) : flashOn && !(M.flk > 0) ? FLASH_I * (.985 + .015 * Math.sin(t * 43)) : 0;
+  flash.intensity = G.dk ? FLASH_I * (G.dk === 'mon' ? .55 : .3) : flashOn && !(M.flk > 0) ? FLASH_I * (G.fl === undefined ? 1 : G.fl) * (.985 + .015 * Math.sin(t * 43)) : 0;
   flash.target.position.x = .02 + Math.sin(t * 1.3) * .012 + Math.sin(t * 3.1) * .006;
   flash.target.position.y = -.04 + Math.sin(t * 1.7 + 1) * .01;
 }
@@ -706,7 +706,7 @@ box(-4.4, -3.78, 0, 1.44, -28.1, -27.1, floorMat, false, 1.3);
 box(-4.6, -4.4, 0, H, -28.3, -26.9, wallMat, false); box(-4.6, -1.4, 0, H, -28.3, -28.1, wallMat, false); box(-4.6, -1.4, 0, H, -27.1, -26.9, wallMat, false);
 { const r = box(-3.9, -1.75, 0, .035, -27.16, -27.125, metalMat, false, 1); r.rotation.z = -Math.atan2(.18, .26); r.position.set(-2.8, 1.62, -27.14); }   // 扶手
 const outLight = new THREE.PointLight(0xb9d2c4, 0, 6.5, 2); outLight.position.set(-3.9, 2.45, -27.6); scene.add(outLight);
-function setDoor(a, k) { doorPivot.rotation.y = a; outLight.intensity = 3.2 * k * (.8 + .2 * Math.sin(tNow * 37) * Math.sin(tNow * 5.3)); }
+function setDoor(a, k) { doorPivot.rotation.y = a; outLight.intensity = 1.5 * k * (.8 + .2 * Math.sin(tNow * 37) * Math.sin(tNow * 5.3)); }
 function sfxCreak(dur) {                                            // 生鏽鉸鏈：很低的鋸齒波一卡一卡地滑，經過幾個尖銳的共振峰
   if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; g.gain.setValueAtTime(0, t);
   let x = t, f = 55; while (x < t + dur) { const u = (x - t) / dur; f = clamp(f + (Math.random() - .42) * 34, 42 + 50 * u, 120 + 90 * u); o.frequency.linearRampToValueAtTime(f, x); g.gain.linearRampToValueAtTime(Math.random() < .18 ? .03 : .55 + Math.random() * .45, x); x += .04 + Math.random() * .15; }
@@ -728,8 +728,9 @@ function updateExit(dt) {
   if (G.xs === 1 && T > .6) { G.xs = 2; sfxCreak(2.7); }
   const u = clamp((T - .6) / 2.7, 0, 1), e = u * u * (3 - 2 * u);
   setDoor(1.32 * e + (u > 0 && u < 1 ? Math.sin(T * 23) * .006 : 0), clamp((T - .8) / 2.4, 0, 1));
-  G.ex = clamp((T - 5.6) / 1.3, 0, 1);
-  if (T > 7) endGame('win');
+  G.fl = 1 - .9 * clamp((T - 3.1) / 1.3, 0, 1);                       // 手電筒越走越暗，樓梯間幾乎只剩上面那盞燈
+  G.ex = clamp((T - 4.7) / 1.9, 0, 1);                               // 踏上樓梯沒幾步，畫面就慢慢暗掉
+  if (T > 6.8) endGame('win');
 }
 box(-1.2, -1.14, 0, 2.12, -28.18, -28.1, metalMat, false, 1); box(-1.2, -1.14, 0, 2.12, -27.1, -27.02, metalMat, false, 1);
 box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
@@ -884,7 +885,7 @@ function poseDeath() {                                               // 把整�
   _ht.copy(camera.position).addScaledVector(_fw, .4); _ht.y -= .02;
   mon.position.x += (_ht.x - _hw.x) * e; mon.position.y += (_ht.y - _hw.y) * e; mon.position.z += (_ht.z - _hw.z) * e;
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; G.cy = 0; setDoor(0, 0); if (!colliders.includes(doorCol)) colliders.push(doorCol); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; G.fl = 1; G.cy = 0; setDoor(0, 0); if (!colliders.includes(doorCol)) colliders.push(doorCol); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
 
 // 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
 // 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
