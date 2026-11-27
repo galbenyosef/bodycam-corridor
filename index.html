@@ -710,22 +710,24 @@ const mon = new THREE.Group(), monParts = {};
   }
   const clawG = new THREE.ConeGeometry(.0085, .19, 5); clawG.rotateX(Math.PI); clawG.translate(0, -.095, 0);
   const toeG = new THREE.ConeGeometry(.01, .09, 5); toeG.rotateX(-Math.PI / 2); toeG.translate(0, 0, -.045);
+  // 四肢：每條都是三節骨頭（肩→肘→腕、髖→膝→踝），姿勢由 animMonster 的 IK 決定
+  const joint = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
   for (const sx of [-1, 1]) {
-    const arm = new THREE.Group(); arm.position.set(sx * .23, 1.43, -.13); body.add(arm);
-    mk(limb(.032, .023, .52), 0, 0, 0, arm);
-    mk(lump(new THREE.SphereGeometry(.033, 6, 5), .2), 0, -.52, 0, arm, mm, false);                                           // 手肘骨節
-    mk(spikeG(.014, .08), 0, -.52, .02, arm, mm, false).rotation.x = Math.PI / 2;
-    const fore = mk(limb(.024, .015, .56), 0, -.52, 0, arm); fore.rotation.x = .35;                                           // 過長的前臂
-    mk(new THREE.SphereGeometry(.028, 6, 4), 0, -.575, 0, fore, mm, false).scale.set(1.1, 1.3, .6);
-    for (let i = 0; i < 4; i++) { const c = mk(clawG, (i - 1.5) * .014, -.6, 0, fore, claw, false); c.rotation.set(.22 + .1 * Math.sin(i * 3.1), 0, (i - 1.5) * .17); }   // 長爪
-    monParts[sx < 0 ? 'armL' : 'armR'] = arm;
-    const leg = new THREE.Group(); leg.position.set(sx * .09, .88, 0); mon.add(leg);
-    mk(limb(.052, .034, .46), 0, 0, 0, leg);
-    mk(lump(new THREE.SphereGeometry(.043, 6, 5), .2), 0, -.45, -.008, leg, mm, false);                                       // 膝蓋骨節
-    mk(limb(.034, .02, .44), 0, -.44, 0, leg);
-    mk(new THREE.SphereGeometry(.04, 7, 5), 0, -.865, -.05, leg, mm, false).scale.set(.7, .4, 1.9);
-    for (let i = 0; i < 3; i++) mk(toeG, (i - 1) * .02, -.875, -.12, leg, claw, false).rotation.y = -(i - 1) * .22;
-    monParts[sx < 0 ? 'legL' : 'legR'] = leg;
+    const au = joint(mon, sx * .23, 1.43, -.13), al = joint(au, 0, -.52, 0), ah = joint(al, 0, -.56, 0);
+    mk(limb(.032, .023, .52), 0, 0, 0, au);
+    mk(lump(new THREE.SphereGeometry(.033, 6, 5), .2), 0, 0, 0, al, mm, false);                                               // 手肘骨節
+    mk(spikeG(.014, .08), 0, 0, .02, al, mm, false).rotation.x = Math.PI / 2;
+    mk(limb(.024, .015, .56), 0, 0, 0, al);                                                                                   // 過長的前臂
+    mk(new THREE.SphereGeometry(.028, 6, 4), 0, -.015, 0, ah, mm, false).scale.set(1.1, 1.3, .6);
+    for (let i = 0; i < 4; i++) { const c = mk(clawG, (i - 1.5) * .014, -.04, 0, ah, claw, false); c.rotation.set(.22 + .1 * Math.sin(i * 3.1), 0, (i - 1.5) * .17); }   // 長爪
+    monParts[sx < 0 ? 'armL' : 'armR'] = { u: au, l: al, e: ah };
+    const lu = joint(mon, sx * .09, .88, 0), ll = joint(lu, 0, -.45, 0), lf = joint(ll, 0, -.42, 0);
+    mk(limb(.052, .034, .46), 0, 0, 0, lu);
+    mk(lump(new THREE.SphereGeometry(.043, 6, 5), .2), 0, 0, -.008, ll, mm, false);                                           // 膝蓋骨節
+    mk(limb(.034, .02, .44), 0, 0, 0, ll);
+    mk(new THREE.SphereGeometry(.04, 7, 5), 0, 0, -.05, lf, mm, false).scale.set(.7, .4, 1.9);
+    for (let i = 0; i < 3; i++) mk(toeG, (i - 1) * .02, -.01, -.12, lf, claw, false).rotation.y = -(i - 1) * .22;
+    monParts[sx < 0 ? 'legL' : 'legR'] = { u: lu, l: ll, e: lf };
   }
   mon.scale.setScalar(1.1);
   scene.add(mon);
@@ -792,25 +794,90 @@ function updateMonster(dt) {
   dx = P.x - M.x; dz = P.z - M.z; d = Math.hypot(dx, dz);
   if (d < CATCH) endGame('dead');
 }
+// ── 怪物骨架動畫 ──
+// 做法：手腳各有一個「踩在世界上的落點」。身體往前走、落點留在原地；離太遠了才抬起來跨一步。
+// 肩/髖到落點之間用兩節骨頭的 IK 解出肘/膝的位置，所以腳不會滑、關節會彎。
+const LIMB = [0, 1, 2, 3].map(i => ({ sx: i % 2 ? 1 : -1, arm: i > 1, grp: i === 0 || i === 3 ? 0 : 1, px: 0, pz: 0, fx: 0, fz: 0, t: -1, T: .2, lift: 0, n: 0 }));   // 左腳、右腳、左手、右手；對角一組
+const MV = { x: 0, z: 0, vx: 0, vz: 0, al: 0, init: false };
+const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _j = new THREE.Vector3(), _a = new THREE.Vector3(), _R = new THREE.Vector3(), _T = new THREE.Vector3(), _H = new THREE.Vector3(), _pole = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0), _qi = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _qx = new THREE.Quaternion(), _qc = new THREE.Quaternion(), XA = new THREE.Vector3(1, 0, 0), YA = new THREE.Vector3(0, 1, 0);
+function ik2(part, R, T, L1, L2, pole) {
+  _d.subVectors(T, R); const len = _d.length() || 1e-4, dist = clamp(len, Math.abs(L1 - L2) + .02, L1 + L2 - .004); _d.multiplyScalar(1 / len);
+  const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  _p.copy(pole).addScaledVector(_d, -pole.dot(_d)); if (_p.lengthSq() < 1e-6) _p.set(1, 0, 0); _p.normalize();
+  _j.copy(_d).multiplyScalar(a).addScaledVector(_p, h);            // 肘/膝（相對於肩/髖）
+  _a.copy(_d).multiplyScalar(dist).sub(_j).normalize(); _j.normalize();
+  part.u.position.copy(R); part.u.quaternion.setFromUnitVectors(DOWN, _j);
+  _qi.copy(part.u.quaternion).invert(); _a.applyQuaternion(_qi); part.l.quaternion.setFromUnitVectors(DOWN, _a);
+  return _qi.copy(part.u.quaternion).multiply(part.l.quaternion).invert();   // 手掌/腳掌要抵銷掉的旋轉
+}
+function animMonster(dt, t, cr, chase, hsh) {
+  const S = 1.1, cy = Math.cos(M.yaw), sy = Math.sin(M.yaw);
+  const toW = (lx, lz) => [M.x + (lx * cy + lz * sy) * S, M.z + (-lx * sy + lz * cy) * S];
+  const toL = (wx, wz) => { const vx = (wx - M.x) / S, vz = (wz - M.z) / S; return [vx * cy - vz * sy, vx * sy + vz * cy]; };
+  if (dt > 0 && MV.init) { const e = 1 - Math.exp(-dt * 12); MV.vx += (clamp((M.x - MV.x) / dt, -5, 5) - MV.vx) * e; MV.vz += (clamp((M.z - MV.z) / dt, -5, 5) - MV.vz) * e; }
+  MV.x = M.x; MV.z = M.z;
+  const v = Math.hypot(MV.vx, MV.vz), moving = v > .15, ux = MV.vx / Math.max(v, 1e-3), uz = MV.vz / Math.max(v, 1e-3);
+  MV.al += ((chase && M.alert > 0 ? 1 : 0) - MV.al) * (1 - Math.exp(-dt * 14));
+  // 1) 落點與跨步
+  const busy = [LIMB.some(l => l.grp === 0 && l.t >= 0), LIMB.some(l => l.grp === 1 && l.t >= 0)];
+  for (const l of LIMB) {
+    const drag = !l.arm && l.sx > 0 && cr < .5;                    // 平常右腳是拖著走的：步子小、幾乎不抬
+    const thr = (moving ? mix(.2, .36, cr) : .06) * (drag ? .55 : 1), over = moving ? thr * .9 : 0;
+    const [hx, hz] = l.arm ? toW(l.sx * .37, -.84) : toW(l.sx * mix(.1, .3, cr), mix(.02, .2, cr));
+    const tx = hx + ux * over, tz = hz + uz * over, err = Math.hypot(l.px - hx, l.pz - hz);
+    if (!MV.init || err > 1.4 || (l.arm && cr < .5)) { l.px = hx; l.pz = hz; l.t = -1; l.lift = 0; continue; }   // 瞬移/重置/手沒著地：直接歸位
+    if (l.t < 0 && ((err > thr && !busy[1 - l.grp]) || err > thr * 2.4 + .05)) {
+      l.t = 0; l.fx = l.px; l.fz = l.pz; l.n++; busy[l.grp] = true;
+      l.T = clamp(moving ? .8 * thr / Math.max(v, .3) : .22, .07, .3) * (drag ? 1.5 : 1);
+    }
+    if (l.t >= 0) {
+      l.t += dt / l.T; const u = Math.min(1, l.t), e = u * u * (3 - 2 * u);
+      l.px = l.fx + (tx - l.fx) * e; l.pz = l.fz + (tz - l.fz) * e;
+      l.lift = Math.sin(Math.PI * u) * (drag ? .012 : l.arm ? .11 : mix(.07, .09, cr));
+      if (u >= 1) { l.t = -1; l.lift = 0; }
+    }
+  }
+  MV.init = true;
+  // 2) 軀幹：重心移到撐地的那隻腳、抬腳時身體下沉、爬行時肩膀跟著手扭
+  const lL = LIMB[0].lift / .08, lR = LIMB[1].lift / .08, aL = LIMB[2].lift / .11, aR = LIMB[3].lift / .11;
+  const th = mix(-.2, -1.05, cr), hip = mix(.84, .6, cr) - .03 * Math.max(lL, lR), shift = (lL - lR) * .03;
+  mon.position.set(M.x, 0, M.z); mon.rotation.y = M.yaw;
+  const body = monParts.body;
+  body.rotation.set(th + Math.sin(t * 1.4) * .015, (aL - aR) * .16 * cr, (lR - lL) * .07 * (1 - cr) + Math.sin(t * .9) * .02 + (hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0));
+  body.position.set(shift, hip - .88 * Math.cos(th), -.88 * Math.sin(th)); body.updateMatrix();
+  // 3) 腿
+  for (const l of [LIMB[0], LIMB[1]]) {
+    const part = l.sx < 0 ? monParts.legL : monParts.legR, [lx, lz] = toL(l.px, l.pz);
+    _R.set(l.sx * .09 + shift, hip, 0); _T.set(lx, .03 + l.lift, lz); _pole.set(l.sx * mix(.15, .9, cr), .6 * cr, mix(-1, -.35, cr));
+    const q = ik2(part, _R, _T, .45, .42, _pole);
+    part.e.quaternion.copy(q).multiply(_qd.setFromAxisAngle(YA, -l.sx * .3 * cr)).multiply(_qx.setFromAxisAngle(XA, -l.lift * 4));   // 腳掌保持朝前，抬腳時腳尖下垂
+  }
+  // 4) 手：站著時垂在身前晃、被照到時張開；爬行時撐在地上
+  const sw = Math.sin(M.phase) * Math.min(1, M.v / .8);
+  for (const l of [LIMB[2], LIMB[3]]) {
+    const part = l.sx < 0 ? monParts.armL : monParts.armR, [lx, lz] = toL(l.px, l.pz), al = MV.al * (1 - cr);
+    _R.set(l.sx * .23, 1.43, -.13).applyMatrix4(body.matrix);
+    _H.set(_R.x + l.sx * (.05 + .24 * al), _R.y - .86 + .32 * al + Math.sin(t * 2.3 + l.sx) * .01, _R.z - .2 - .1 * al + l.sx * sw * .12);
+    _T.set(lx, .05 + l.lift, lz).lerp(_H, 1 - cr); _pole.set(l.sx * mix(.35, .7, cr), mix(.1, 1, cr), mix(1, .25, cr));
+    const q = ik2(part, _R, _T, .52, .56, _pole);
+    _qd.copy(q).multiply(_qc.setFromAxisAngle(YA, -l.sx * .35)).multiply(_qx.setFromAxisAngle(XA, 1.2 - l.lift * 3));          // 爬行：爪子朝前扣地
+    part.e.quaternion.setFromAxisAngle(XA, .35 + .5 * al).slerp(_qd, cr);
+  }
+}
 function updateGame(dt, t) {
   if (playing && G.state === 'play') {
     updateMonster(dt);
     if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) endGame('win');
   }
   // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
-  const chase = M.state === 'chase', ch = chase ? 1 : 0, sw = Math.sin(M.phase), k = Math.min(1, M.v / .8);
+  const chase = M.state === 'chase', ch = chase ? 1 : 0;
   const cr = M.crawl += ((chase && M.alert <= 0 ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
   const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
-  const th = -1.05 * cr, hip = mix(.88, .66, cr);
-  mon.position.set(M.x, Math.abs(sw) * .03 * k, M.z); mon.rotation.y = M.yaw;
-  monParts.body.rotation.x = th; monParts.body.position.set(0, hip - .88 * Math.cos(th), -.88 * Math.sin(th));
-  monParts.body.rotation.z = sw * .07 * k + Math.sin(t * .9) * .02 + (hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0);
-  for (const [leg, sg] of [[monParts.legL, 1], [monParts.legR, -1]]) { leg.position.y = hip; leg.rotation.x = mix(sg * sw * .5 * k, -.95 + sg * sw * .28, cr); }
-  monParts.armL.rotation.x = mix(-sw * .22 * k + .12, 1.6 + sw * .32, cr); monParts.armR.rotation.x = mix(sw * .22 * k + .05, 1.6 - sw * .32, cr);
-  monParts.armL.rotation.z = mix(-.08, -.42, cr); monParts.armR.rotation.z = mix(.12, .42, cr);
+  animMonster(dt, t, cr, chase, hsh);
   const hn = Math.floor(t * 1.8), htT = chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
   M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
-  monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = .95 * cr;
+  monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = mix(.15, .95, cr);
   monParts.head.rotation.y = M.state === 'invest' && M.v < .1 ? Math.sin(t * 1.7) * .9 : 0;
   monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
   // 畫面干擾：牠越近越嚴重
@@ -902,7 +969,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
-window.__dbg = { P, C, M, G, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+window.__dbg = { P, C, M, G, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; } };
 </script>
 </body>
