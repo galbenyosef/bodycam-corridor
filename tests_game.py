@@ -3,10 +3,10 @@ from playwright.sync_api import sync_playwright
 URL="file://" + __import__("os").path.abspath(__import__("os").path.join(__import__("os").path.dirname(__file__), "index.html")) + "?manual=1&pose=0,-0.4,0"
 S=sys.argv[1]
 RUN="""
-(cfg)=>{ const d=window.__dbg; d.setType(cfg.type||0); for(const k in d.keys) d.keys[k]=false;
+(cfg)=>{ const d=window.__dbg; if(cfg.combo) d.setCombo(cfg.combo); else d.setType(cfg.type||0); for(const k in d.keys) d.keys[k]=false;
   d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); if(cfg.lurker) d.setLurker.apply(null, cfg.lurker); if(cfg.pitch!==undefined) d.P.pitch=d.C.pitch=cfg.pitch*Math.PI/180; d.start();
   for(const k of (cfg.keys||[])) d.keys[k]=true;
-  let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null, tOff=null, mA=null, stillMove=-1, pounce=false, farSum=0, farN=0, nearMax=0, breath0=null, maxBreath=0, standLunge=0;
+  let homeMax=0; const h1=d.ACT[1]?[d.ACT[1].x,d.ACT[1].z]:null; let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null, tOff=null, mA=null, stillMove=-1, pounce=false, farSum=0, farN=0, nearMax=0, breath0=null, maxBreath=0, standLunge=0;
   const wps=cfg.wps||null; let wi=0, tc=null;
   while(t<cfg.secs && (d.G.state==='play'||d.G.state==='dying'||d.G.state==='exit')){
     if(cfg.offAt!==undefined && t>=cfg.offAt) d.setFlash(false);
@@ -24,10 +24,11 @@ RUN="""
     const mv=Math.hypot(d.M.x-pm[0],d.M.z-pm[1]);
     if(tOff!==null){ if(t-tOff>=0.4 && mA===null){ mA=[d.M.x,d.M.z]; stillMove=0; } if(mA && t-tOff<=4) stillMove=Math.max(stillMove,Math.hypot(d.M.x-mA[0],d.M.z-mA[1])); if(d.M.state==='chase' && !d.flash && t-tOff>0.5) pounce=true; }
     if(d.M.state==='chase' && d.M.alert<=0 && mv<=0.3){ if(d.M.lunge){ nearMax=Math.max(nearMax,mv*60); } else { farSum+=mv*60; farN++; if(md<4.0) standLunge++; } }
+    if(h1) homeMax=Math.max(homeMax,Math.hypot(d.ACT[1].x-h1[0],d.ACT[1].z-h1[1]));
     if(breath0===null) breath0=d.breath; if(d.breath>maxBreath) maxBreath=d.breath;
     if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
   }
-  return {end:d.G.state, why:d.LK.why||null, lkz:+d.LK.z.toFixed(2), door:+d.door.toFixed(2), type:d.type, nLurk:d.LKS.filter(l=>l.on).length, monVis:d.mon.visible, cause:d.G.cause||null, lk:d.LK.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
+  return {end:d.G.state, combo:d.combo, act:d.ACT.map(m=>m.type), vis:d.MS.filter(m=>m.mon.visible).map(m=>m.type), killer:d.G.dM?d.G.dM.type:null, homeMax:+homeMax.toFixed(2), pos:d.ACT.map(m=>[+m.x.toFixed(1),+m.z.toFixed(1)]), why:d.LK.why||null, lkz:+d.LK.z.toFixed(2), door:+d.door.toFixed(2), type:d.type, nLurk:d.LKS.filter(l=>l.on).length, monVis:d.mon.visible, cause:d.G.cause||null, lk:d.LK.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
 }"""
 T=[
  ("T1 關燈貼牆不動,牠走過去 → 存活", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["end"]=="play" and r["minD"]<1.2 and r["states"]==["patrol"]),
@@ -66,6 +67,11 @@ T=[
  ("M4 [負向] 不會動的那隻,開著燈平視走近貼牆繞過 → 牠不動", dict(x=-0.9,z=-0.4,yaw=0,flash=True,keys=["KeyW"],lurker=[0,-9],secs=8), lambda r: r["end"]=="play" and r["lk"]=="wait" and r["lkz"]==-9),
  ("C1 天花板局:三隻都在、沒有會走的怪物,站走廊中央不動 → 沒事", dict(type=3,x=0,z=-0.4,yaw=0,flash=False,secs=45), lambda r: r["type"]==3 and r["nLurk"]==3 and not r["monVis"] and r["end"]=="play"),
  ("F4 怕光的:燈一路對著牠、貼牆從牠旁邊擠過去、倒退走到出口 → 逃出", dict(type=2,x=-0.9,z=-0.4,yaw=0,flash=True,aim=True,secs=90), lambda r: r["end"]=="win" and r["minD"]<1.3),
+ ("K2 兩種(爬行者+盲眼的):關燈不動 → 走廊那隻照常巡邏、右房間那隻守在原地", dict(combo=5,x=0.9,z=-3,flash=False,secs=30), lambda r: r["act"]==[0,1] and r["end"]=="play" and r["homeMax"]<0.3 and r["pos"][1]==[2.6,-13.0] and r["pos"][0][0]==0),
+ ("K3 同一組:關燈用走的進右房間 → 被守在裡面的盲眼的抓到", dict(combo=5,x=2.6,z=-9.2,yaw=0,flash=False,keys=["KeyW"],secs=12), lambda r: r["end"]=="dead" and r["killer"]==1),
+ ("K4 [負向] 只有爬行者時走同一條路 → 右房間是空的,不會死在裡面", dict(type=0,x=2.6,z=-9.2,yaw=0,flash=False,keys=["KeyW"],secs=4), lambda r: r["end"]=="play" and r["act"]==[0]),
+ ("K5 三種會走的:開燈站在起點 → 三隻各在走廊/右房/左房,最後被其中一隻抓到", dict(combo=11,x=0,z=-0.4,yaw=0,flash=True,secs=60), lambda r: r["act"]==[0,1,2] and r["end"]=="dead" and r["killer"] in (0,1,2)),
+ ("K6 全部四種:三隻會走的+天花板三隻都在場", dict(combo=15,x=0.9,z=-0.4,flash=False,secs=2), lambda r: r["act"]==[0,1,2] and r["vis"]==[0,1,2] and r["nLurk"]==3),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:
@@ -77,7 +83,15 @@ with sync_playwright() as p:
     for name,cfg,ok in T:
         r=pg.evaluate(RUN,cfg); good=bool(ok(r)); fails+=0 if good else 1
         print(("PASS " if good else "FAIL ")+name+"  "+json.dumps(r,ensure_ascii=False))
-    picks=pg.evaluate("()=>[0,1,2,3,4,5,6,7].map(s=>window.__dbg.pickAt(1700000000+s))"); good=sorted(picks[:4])==[0,1,2,3] and picks[:4]==picks[4:]; fails+=0 if good else 1
-    print(("PASS " if good else "FAIL ")+"P1 抽選:連續 8 個秒數 → 四種輪流各出現兩次  "+json.dumps(picks))
+    EXP={1:([0],0),2:([1],0),3:([2],0),4:([],3),5:([0,1],0),6:([0,2],0),7:([0],3),8:([1,2],0),9:([1],3),10:([2],3),11:([0,1,2],0),12:([0,1],3),13:([0,2],3),14:([1,2],3),15:([0,1,2],3)}
+    got={}
+    for k in range(1,16):
+        r=pg.evaluate(RUN,dict(combo=k,x=0.9,z=-0.4,flash=False,secs=1)); got[k]=(r["act"],r["nLurk"]) if r["vis"]==r["act"] and r["combo"]==k else None
+    good=all(got[k]==EXP[k] for k in EXP) and len(set(map(str,EXP.values())))==15; fails+=0 if good else 1
+    print(("PASS " if good else "FAIL ")+"K1 十五組:每組在場的怪物種類都對、十五組互不相同  "+json.dumps(got))
+    picks=pg.evaluate("()=>{const a=[];for(let s=0;s<240;s++)a.push(window.__dbg.comboAt(1700000000+s));return a}")
+    size=lambda k: 1 if k<=4 else 2 if k<=10 else 3 if k<=14 else 4
+    cnt=[sum(1 for k in picks if size(k)==n) for n in (1,2,3,4)]; good=cnt==[96,84,48,12] and sorted(set(picks))==list(range(1,16)); fails+=0 if good else 1
+    print(("PASS " if good else "FAIL ")+"P1 抽選:240 個連續秒數 → 1/2/3/4 種 = 40/35/20/5%,十五組都抽得到  "+json.dumps(cnt)+" "+json.dumps(sorted(set(picks))))
     print("console errors:",len(errs), errs[:5]); b.close()
-    print("TOTAL: %d/%d PASS"%(len(T)+1-fails,len(T)+1)); sys.exit(1 if fails or errs else 0)
+    print("TOTAL: %d/%d PASS"%(len(T)+2-fails,len(T)+2)); sys.exit(1 if fails or errs else 0)

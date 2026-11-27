@@ -32,7 +32,7 @@
   #start.dead p,#start.win p,#start.pause p.goal{display:none}
   #start.dead h1,#start.dead #ovH{text-shadow:0 0 8px #000,0 0 3px #000}
   #start #ovH{display:none;color:#e9e9e9;letter-spacing:.08em;margin-top:.2em}
-  #start.dead #ovH{display:block}
+  #start.dead #ovH,#start.win #ovH{display:block}
   #start.dead h2{margin-bottom:.5em}
   #start.dead h1{font-size:clamp(18px,3.4vw,30px)}
   #start .r{color:#cfcfcf;letter-spacing:.04em}
@@ -449,7 +449,7 @@ function updateLights(dt, t) {
   const b = .5 + .5 * Math.sin(t * .85), rv = .12 + .88 * b * b;
   redLight.intensity = 7 * rv; redMat.color.setRGB(6 * rv + .15, .12 * rv, .05 * rv);
   // 手電筒：手持微晃
-  flash.intensity = G.dk ? FLASH_I * (G.dk === 'mon' ? .55 : .3) : flashOn && !(M.flk > 0) ? FLASH_I * (G.fl === undefined ? 1 : G.fl) * (.985 + .015 * Math.sin(t * 43)) : 0;
+  flash.intensity = G.dk ? FLASH_I * (G.dk === 'mon' ? .55 : .3) : flashOn && !flkAny() ? FLASH_I * (G.fl === undefined ? 1 : G.fl) * (.985 + .015 * Math.sin(t * 43)) : 0;
   flash.target.position.x = .02 + Math.sin(t * 1.3) * .012 + Math.sin(t * 3.1) * .006;
   flash.target.position.y = -.04 + Math.sin(t * 1.7 + 1) * .01;
 }
@@ -644,14 +644,18 @@ const BR = { ph: 0, per: 2.6, lvl: 0, n: null };
 // 盲眼的：用一串喀喀聲探路（聽到就知道是牠）
 const CL = { t: 2, n: 0, g: 0 };
 function updateClicks(dt) {
-  if (TYPE !== 1 || G.state !== 'play' || !playing) return;
+  const M = MS[1]; if (!M.on || G.state !== 'play' || !playing) return;
   const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz); CL.t -= dt;
   if (CL.n > 0) { CL.g -= dt; if (CL.g <= 0) { CL.n--; CL.g = .055 + Math.random() * .03; if (d < 14) { const k = 1 - d / 14; burst(2600 + Math.random() * 900, 14, .55 * k * k, .025, 'bandpass', clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d, .5), -1, 1) * .8); } } }
   else if (CL.t <= 0) { CL.n = 3 + (Math.random() * 5 | 0); CL.t = 1.2 + Math.random() * 2.6; }
 }
 function updateBreath(dt) {
-  const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz), quiet = M.v < .15, tf = TYPE === 1 ? .35 : TYPE === 2 ? (M.still ? 1 : 0) : 1;   // 盲眼的呼吸很輕；怕光的只有被照住時才喘
-  const lvl = G.state === 'play' && playing ? tf * Math.pow(clamp(1 - d / (quiet ? 8 : 6), 0, 1), 1.5) * (quiet ? 1 : .6) : 0;
+  let M = ACT[0] || MS[0], lvl = 0, dx = 0, dz = 0, d = 99;         // 只有一組呼吸聲：給聽起來最大聲的那一隻
+  if (G.state === 'play' && playing) for (const m of ACT) {
+    const ex = m.x - P.x, ez = m.z - P.z, e = Math.hypot(ex, ez), quiet = m.v < .15, tf = m.type === 1 ? .35 : m.type === 2 ? (m.still ? 1 : 0) : 1;   // 盲眼的呼吸很輕；怕光的只有被照住時才喘
+    const l = tf * Math.pow(clamp(1 - e / (quiet ? 8 : 6), 0, 1), 1.5) * (quiet ? 1 : .6);
+    if (l >= lvl) { lvl = l; M = m; dx = ex; dz = ez; d = e; }
+  }
   BR.lvl += (lvl - BR.lvl) * (1 - Math.exp(-dt * 6));
   BR.ph += dt / BR.per; if (BR.ph >= 1) { BR.ph -= 1; BR.per = (M.lunge && M.state === 'chase' ? .75 : 2.3) * (.8 + .5 * Math.random()); }
   if (!AC || !BR.n) return;
@@ -739,15 +743,15 @@ box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
 
 /* ───────────────────────── 怪物 ───────────────────────── */
 const G = { state: 'title' }, MR = 0.34, CATCH = 0.62;
-let mrnd = mulberry32(99), glitch = 0, gain = 1.15;
-const M = {};
-function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0, lunge: false, still: false, byLight: false }); }
-resetMonster();
-const mon = new THREE.Group(), monParts = {};
-const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = null;   // 第二種怪物：貼在天花板上的東西
-{
+let mrnd = null, glitch = 0, gain = 1.15;
+// 會走的怪物最多三隻同時在場（每種一隻，各有自己的身體與狀態）。下面這幾個變數是「現在正在處理的那一隻」，由 bind() 切換
+let M = null, mon = null, monParts = null, LIMB = null, MV = null, TYPE = 0;
+const MS = [], ACT = [];
+const lurk = new THREE.Group();                                       // 另一種怪物：貼在天花板上的東西
+function buildRig(ty) {
+  const mon = new THREE.Group(), monParts = {}, monEyes = [], monSockets = [];
   // 皮膚：蒼白、瘀青色斑塊、浮起的血管、皺摺（跟牆面同一套程式材質，精細度才對得上）
-  const skinT = buildMaps(256, (u, v, o) => {
+  const skinT = buildRig.skin || (buildRig.skin = buildMaps(256, (u, v, o) => {
     const n1 = fbm(u * 6, v * 6, 6, 6, 5, 61), n2 = fbm(u * 24, v * 24, 24, 24, 4, 67);
     const ve = sstep(.9, .985, 1 - Math.abs(fbm(u * 5 + 1.7, v * 5, 5, 5, 4, 71) * 2 - 1));
     const wr = fbm(u * 40, v * 5, 40, 5, 3, 77), bl = sstep(.52, .74, fbm(u * 3 + 4, v * 3, 3, 3, 4, 83));
@@ -756,7 +760,7 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
     r *= 1 - .45 * bl; g *= 1 - .62 * bl; bb *= 1 - .5 * bl;
     r = mix(r, .17, ve * .85); g = mix(g, .06, ve * .85); bb = mix(bb, .11, ve * .85);
     o.r = r; o.g = g; o.b = bb; o.h = n2 * .5 + wr * .55 + ve * .7 - bl * .2; o.rough = clamp(.78 - .5 * sstep(.5, .8, n1), .12, 1);
-  }, 4);
+  }, 4));
   const mm = new THREE.MeshStandardMaterial({ map: skinT.map, normalMap: skinT.normalMap, roughnessMap: skinT.roughnessMap, color: 0xb8a79c });
   const bone = new THREE.MeshStandardMaterial({ color: 0x7d6e4c, roughness: .55 });
   const claw = new THREE.MeshStandardMaterial({ color: 0x15100d, roughness: .3 });
@@ -820,7 +824,7 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
     monParts[sx < 0 ? 'legL' : 'legR'] = { u: lu, l: ll, e: lf };
   }
   // ── 天花板上的東西：鼓脹的身體、六條細腿撐在天花板、頭垂下來張著嘴滴東西 ──
-  {
+  if (!ty) {
     mk(lump(new THREE.SphereGeometry(.3, 14, 10), .14, 9), 0, -.2, 0, lurk).scale.set(1.15, .55, 1.5);
     for (let i = 0; i < 6; i++) {
       const a = i / 6 * Math.PI * 2 + .3, g = joint(lurk, Math.cos(a) * .22, -.2, Math.sin(a) * .3); g.rotation.y = -a;
@@ -837,20 +841,43 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .5, e = mk(eg, Math.cos(a) * .085, .02 + .04 * Math.sin(i * 1.9), Math.sin(a) * .085, lh, em, false); e.visible = false; e.userData.eye = true; }   // 被照到才睜開的眼睛
     lurk.visible = false; scene.add(lurk);
   }
-  monSkin = mm; mon.scale.setScalar(1.1); mon.rotation.order = 'YXZ';
-  scene.add(mon);
+  mon.scale.setScalar([1.1, 1.3, .74][ty]); mon.rotation.order = 'YXZ'; mon.visible = false; scene.add(mon);
+  head.scale.setScalar(ty === 1 ? 1.5 : ty === 2 ? 1.2 : 1);
+  for (const e of monEyes) e.visible = ty === 0;
+  for (const e of monSockets) { e.visible = ty !== 1; e.scale.setScalar(ty === 2 ? 1.6 : 1); }
+  mm.color.setHex([0xb8a79c, 0x86807c, 0xe2ddd4][ty]);
+  return { type: ty, on: false, mon, parts: monParts, rnd: null, MV: { x: 0, z: 0, vx: 0, vz: 0, al: 0, init: false },
+    LIMB: [0, 1, 2, 3].map(i => ({ sx: i % 2 ? 1 : -1, arm: i > 1, grp: i === 0 || i === 3 ? 0 : 1, px: 0, pz: 0, fx: 0, fz: 0, t: -1, T: .2, lift: 0, n: 0 })) };   // 左腳、右腳、左手、右手；對角一組
+}
+for (let i = 0; i < 3; i++) MS.push(buildRig(i));                     // 0 爬行者、1 盲眼的、2 怕光的
+function bind(m) { M = m; mon = m.mon; monParts = m.parts; LIMB = m.LIMB; MV = m.MV; TYPE = m.type; mrnd = m.rnd; }
+const flkAny = () => ACT.some(m => m.flk > 0);                        // 有任何一隻正在讓手電筒閃黑
+// 15 組：這一局同時有哪幾種（位元 0~3 = 爬行者、盲眼的、怕光的、天花板上的）。1~4 單獨一種、5~10 兩種、11~14 三種、15 全部
+const COMBOS = [1, 2, 4, 8, 3, 5, 9, 6, 10, 12, 7, 11, 13, 14, 15];
+// 每組一種固定擺法：第一隻會走的在走廊來回巡邏，第二隻守在右房間，第三隻守在左房間；天花板上的照舊分佈在走廊
+const HOMES = [[0, -20, 0, -25, 0, -8, 0], [2.6, -13, 2.6, -13, 2.6, -13, Math.PI / 2], [-2.9, -19, -2.9, -19, -2.9, -19, -Math.PI / 2]];
+let COMBO = 1, FORCE = null;
+function resetMonsters() {
+  ACT.length = 0; const mask = COMBOS[COMBO - 1];
+  for (const m of MS) {
+    m.on = !!(mask >> m.type & 1); const h = HOMES[m.on ? ACT.length : 0]; m.rnd = mulberry32(99);
+    Object.assign(m, { x: h[0], z: h[1], pa: [h[2], h[3]], pb: [h[4], h[5]], yaw: h[6], state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0, lunge: false, still: false, byLight: false });
+    if (m.on) ACT.push(m); else { m.x = 0; m.z = -500; }
+    m.mon.visible = m.on; m.MV.init = false;
+  }
+  bind(ACT[0] || MS[0]);
 }
 function setOverlay(t, s) { overlay.classList.toggle('dead', t === 'SIGNAL LOST'); overlay.classList.toggle('win', t === 'ESCAPED'); overlay.classList.toggle('pause', t === 'PAUSED'); document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
 function endGame(kind) {
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
-  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : G.dL && G.dL.why === 'rush' ? '最後那一個，是跟著光來的。' : '有些東西，不去照牠就不會醒。') : ['光把牠請來。牠停下時，耳朵還醒著。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][TYPE] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : G.dL && G.dL.why === 'rush' ? '最後那一個，是跟著光來的。' : '有些東西，不去照牠就不會醒。') : ['光把牠請來。牠停下時，耳朵還醒著。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][G.dM ? G.dM.type : 0] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); const mk = COMBOS[COMBO - 1]; document.getElementById('ovH').textContent = '第 ' + COMBO + ' 組／共 15 組　這一班有 ' + [0, 1, 2, 3].filter(i => mk >> i & 1).length + ' 種'; }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   if (kind !== 'dead') overlay.classList.remove('hide');             // 死亡：先定格一下才出字（見 frame）
 }
 // 被抓到的那一瞬間：不直接結束，先演完「撲到臉上」再定格
 function die(L) {
   if (G.state !== 'play') return;
-  G.state = 'dying'; G.dk = L ? 'lurker' : 'mon'; G.dL = L || null; G.dT = 0; G.pn = 0; M.flk = 0;
+  G.state = 'dying'; G.dk = L ? 'lurker' : 'mon'; G.dL = L || null; G.dM = L ? null : M; G.dT = 0; G.pn = 0; for (const m of MS) m.flk = 0;
   for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false; P.vx = P.vz = 0;
   if (L) { L.state = 'drop'; L.sx = L.x; L.sz = L.z; G.cause = 'lurker'; }
   burst(L ? 900 : 620, 3, .5, .42, 'bandpass'); burst(2600, 6, .3, .3, 'bandpass');     // 牠的嘶叫
@@ -865,7 +892,7 @@ function lookAt(tx, ty, tz, dt) {                                    // 鏡頭�
 function updateDeath(dt) {
   G.dT += dt; const u = clamp((G.dT - (G.dk === 'mon' ? .12 : .04)) / .3, 0, 1); G.pn = u * u;
   if (G.dk === 'mon') {
-    const dx = P.x - M.x, dz = P.z - M.z; let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -14 * dt, 14 * dt);
+    bind(G.dM); const dx = P.x - M.x, dz = P.z - M.z; let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -14 * dt, 14 * dt);
     M.still = false; M.v += (0 - M.v) * (1 - Math.exp(-dt * 8)); lookAt(M.x, EYE - .08, M.z, dt);
   } else {
     const g = G.dL.grp.position; lookAt(g.x, g.y, g.z, dt);
@@ -879,26 +906,19 @@ function poseDeath() {                                               // 把整�
     _qc.setFromUnitVectors(DOWN, _hw.copy(_fw).negate()); L.grp.quaternion.slerp(_qc, e);
     return;
   }
-  if (G.dk !== 'mon') { mon.rotation.x = 0; return; }
+  if (G.dk !== 'mon') return;
+  bind(G.dM);
   const e = G.pn; mon.rotation.x = -.22 * e; mon.updateMatrixWorld(true);
   monParts.head.getWorldPosition(_hw); camera.getWorldDirection(_fw);
-  _ht.copy(camera.position).addScaledVector(_fw, .4); _ht.y -= .02;
+  _ht.copy(camera.position).addScaledVector(_fw, Math.max(.4, .4 * mon.scale.x * monParts.head.scale.x / 1.1)); _ht.y -= .02;   // 頭比較大的那種要離鏡頭遠一點，不然整個畫面只剩一片白
   mon.position.x += (_ht.x - _hw.x) * e; mon.position.y += (_ht.y - _hw.y) * e; mon.position.z += (_ht.z - _hw.z) * e;
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; G.fl = 1; G.cy = 0; setDoor(0, 0); if (!colliders.includes(doorCol)) colliders.push(doorCol); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.dM = null; G.ex = 0; G.fl = 1; G.cy = 0; setDoor(0, 0); if (!colliders.includes(doorCol)) colliders.push(doorCol); G.pn = 0; G.ovT = 0; U.uMono.value = 0; COMBO = pickCombo(); resetMonsters(); resetLurker(); }
 
-// 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
-// 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
-let TYPE = 0, FORCE = null;
-function pickType() { const q = new URLSearchParams(location.search).get('m'); return FORCE !== null ? FORCE : q !== null && q !== '' ? clamp(q | 0, 0, 3) : MANUAL ? 0 : Math.floor(Date.now() / 1000) % 4; }
-function applyType() {
-  mon.visible = TYPE !== 3; mon.scale.setScalar([1.1, 1.3, .74, 1.1][TYPE]);
-  monParts.head.scale.setScalar(TYPE === 1 ? 1.5 : TYPE === 2 ? 1.2 : 1);
-  for (const e of monEyes) e.visible = TYPE === 0;
-  for (const e of monSockets) { e.visible = TYPE !== 1; e.scale.setScalar(TYPE === 2 ? 1.6 : 1); }
-  monSkin.color.setHex([0xb8a79c, 0x86807c, 0xe2ddd4, 0xb8a79c][TYPE]);
-  if (TYPE === 3) { M.x = 0; M.z = -500; }
-}
+// 這一局是哪一組：用「進場那一刻的秒數」決定。先決定幾種（1 種 40%、2 種 35%、3 種 20%、4 種 5%），再決定是其中哪一組
+// 網址加 ?c=1~15 可以指定組別；?m=0~3 指定單獨一種（0 爬行者、1 盲眼的、2 怕光的、3 天花板上的）
+function comboAt(sec) { const s = Math.floor(sec), r = s % 20, k = Math.floor(s / 20); return r < 8 ? 1 + (r + k) % 4 : r < 15 ? 5 + (r - 8 + k) % 6 : r < 19 ? 11 + (r - 15 + k) % 4 : 15; }
+function pickCombo() { const q = new URLSearchParams(location.search), c = q.get('c'), m = q.get('m'); return FORCE !== null ? FORCE : c ? clamp(c | 0, 1, 15) : m !== null && m !== '' ? clamp(m | 0, 0, 3) + 1 : MANUAL ? 1 : comboAt(Date.now() / 1000); }
 function monStep(gx, gz, dist, dt) {                                   // 沿路徑往目標走一段，並轉向
   M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
   let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
@@ -907,13 +927,12 @@ function monStep(gx, gz, dist, dt) {                                   // 沿路
   let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
 }
 function updateMonster(dt) {
-  if (TYPE === 3) return;
   M.age += dt; if (M.flk > 0) M.flk -= dt;
   let dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
   const los = segClear(M.x, M.z, P.x, P.z, .03);
   const noiseR = TYPE === 1 ? (speed > 2.6 ? 14 : speed > 1.0 ? 7 : 0) : speed > 2.6 ? 9 : speed > 1.0 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、躡手躡腳或不動＝無聲
   let lit = false;
-  if (TYPE !== 1 && flashOn && los && d < 13 && !(TYPE === 2 && M.flk > 0)) {   // 光錐有沒有照到牠（盲眼的看不到光）
+  if (TYPE !== 1 && flashOn && los && d < 13 && !(TYPE === 2 && flkAny())) {   // 光錐有沒有照到牠（盲眼的看不到光）
     const dot = (Math.sin(C.yaw) * dx + Math.cos(C.yaw) * dz) / Math.max(d, 1e-3) * Math.cos(C.pitch);
     lit = dot > Math.cos(.5) || (TYPE === 0 && d < 1.2);
   }
@@ -943,7 +962,7 @@ function updateMonster(dt) {
     else if (M.state === 'invest' && M.isp > 0 && (TYPE === 1 || !flashOn) && (M.lost += dt) > (M.byLight ? .15 : 1.2)) giveUp();
   }
   let gx, gz, sp;
-  if (M.state === 'patrol') { gx = 0; gz = M.dir < 0 ? -25 : -8; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
+  if (M.state === 'patrol') { const g = M.dir < 0 ? M.pa : M.pb; gx = g[0]; gz = g[1]; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
   else if (M.state === 'invest') { gx = M.tx; gz = M.tz; sp = M.isp; }
   else {                                                             // 追：遠的時候慢慢逼近，進到 4.2 公尺內才趴下猛撲
     gx = M.tx; gz = M.tz; sp = M.lunge ? 4.6 : 1.5;
@@ -980,8 +999,6 @@ function updateMonster(dt) {
 // ── 怪物骨架動畫 ──
 // 做法：手腳各有一個「踩在世界上的落點」。身體往前走、落點留在原地；離太遠了才抬起來跨一步。
 // 肩/髖到落點之間用兩節骨頭的 IK 解出肘/膝的位置，所以腳不會滑、關節會彎。
-const LIMB = [0, 1, 2, 3].map(i => ({ sx: i % 2 ? 1 : -1, arm: i > 1, grp: i === 0 || i === 3 ? 0 : 1, px: 0, pz: 0, fx: 0, fz: 0, t: -1, T: .2, lift: 0, n: 0 }));   // 左腳、右腳、左手、右手；對角一組
-const MV = { x: 0, z: 0, vx: 0, vz: 0, al: 0, init: false };
 const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _j = new THREE.Vector3(), _a = new THREE.Vector3(), _R = new THREE.Vector3(), _T = new THREE.Vector3(), _H = new THREE.Vector3(), _pole = new THREE.Vector3();
 const DOWN = new THREE.Vector3(0, -1, 0), _qi = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _qx = new THREE.Quaternion(), _qc = new THREE.Quaternion(), XA = new THREE.Vector3(1, 0, 0), YA = new THREE.Vector3(0, 1, 0);
 function ik2(part, R, T, L1, L2, pole) {
@@ -1001,7 +1018,7 @@ function animMonster(dt, t, cr, chase, hsh) {
   if (dt > 0 && MV.init) { const e = 1 - Math.exp(-dt * 12); MV.vx += (clamp((M.x - MV.x) / dt, -5, 5) - MV.vx) * e; MV.vz += (clamp((M.z - MV.z) / dt, -5, 5) - MV.vz) * e; }
   MV.x = M.x; MV.z = M.z;
   const v = Math.hypot(MV.vx, MV.vz), moving = v > .15, ux = MV.vx / Math.max(v, 1e-3), uz = MV.vz / Math.max(v, 1e-3);
-  MV.al += ((G.dk === 'mon' || (chase && M.alert > 0) ? 1 : 0) - MV.al) * (1 - Math.exp(-dt * 14));
+  MV.al += ((G.dM === M || (chase && M.alert > 0) ? 1 : 0) - MV.al) * (1 - Math.exp(-dt * 14));
   // 1) 落點與跨步
   const busy = [LIMB.some(l => l.grp === 0 && l.t >= 0), LIMB.some(l => l.grp === 1 && l.t >= 0)];
   for (const l of LIMB) {
@@ -1027,7 +1044,7 @@ function animMonster(dt, t, cr, chase, hsh) {
   const th = mix(-.2, -1.05, cr), hip = mix(.84, .6, cr) - .03 * Math.max(lL, lR), shift = (lL - lR) * .03;
   mon.position.set(M.x, 0, M.z); mon.rotation.y = M.yaw;
   const body = monParts.body;
-  body.rotation.set(th + Math.sin(t * 1.4) * .015, (aL - aR) * .16 * cr, (lR - lL) * .07 * (1 - cr) + Math.sin(t * .9) * .02 + (!M.still && hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0));
+  body.rotation.set(th + Math.sin(t * 1.4) * .015, (aL - aR) * .16 * cr, (lR - lL) * .07 * (1 - cr) + Math.sin(t * .9) * .02 + (!M.still && hsh(Math.floor(t * 3.1) + .5 + TYPE * 13.7) > .9 ? .13 : 0));
   body.position.set(shift, hip - .88 * Math.cos(th), -.88 * Math.sin(th)); body.updateMatrix();
   // 3) 腿
   for (const l of [LIMB[0], LIMB[1]]) {
@@ -1042,7 +1059,7 @@ function animMonster(dt, t, cr, chase, hsh) {
     const part = l.sx < 0 ? monParts.armL : monParts.armR, [lx, lz] = toL(l.px, l.pz), al = MV.al * (1 - cr);
     _R.set(l.sx * .23, 1.43, -.13).applyMatrix4(body.matrix);
     _H.set(_R.x + l.sx * (.05 + .24 * al), _R.y - .86 + .32 * al + Math.sin(t * 2.3 + l.sx) * .01, _R.z - .2 - .1 * al + l.sx * sw * .12);
-    _T.set(lx, .05 + l.lift, lz).lerp(_H, 1 - cr); if (G.dk === 'mon') { _H.set(_R.x + l.sx * .16, _R.y + .1, _R.z - .58); _T.lerp(_H, G.pn); } _pole.set(l.sx * mix(.35, .7, cr), mix(.1, 1, cr), mix(1, .25, cr));
+    _T.set(lx, .05 + l.lift, lz).lerp(_H, 1 - cr); if (G.dM === M) { _H.set(_R.x + l.sx * .16, _R.y + .1, _R.z - .58); _T.lerp(_H, G.pn); } _pole.set(l.sx * mix(.35, .7, cr), mix(.1, 1, cr), mix(1, .25, cr));
     const q = ik2(part, _R, _T, .52, .56, _pole);
     _qd.copy(q).multiply(_qc.setFromAxisAngle(YA, -l.sx * .35)).multiply(_qx.setFromAxisAngle(XA, 1.2 - l.lift * 3));          // 爬行：爪子朝前扣地
     part.e.quaternion.setFromAxisAngle(XA, .35 + .5 * al).slerp(_qd, cr);
@@ -1067,7 +1084,7 @@ function setLurk(L, x, z) {
 }
 function placeLurker(x, z, mv) { setLurk(LKS[0], x, z); LKS[0].mover = !!mv; setLurk(LKS[1], null); setLurk(LKS[2], null); }      // 測試用：只放一隻
 function resetLurker() {
-  if (TYPE !== 3) { placeLurker(null); return; }
+  if (!(COMBOS[COMBO - 1] & 8)) { placeLurker(null); return; }
   const xs = [-.55, 0, .55], r = () => Math.random();
   setLurk(LKS[0], xs[r() * 3 | 0], -6 - r() * 5); setLurk(LKS[1], xs[r() * 3 | 0], -12.5 - r() * 5); setLurk(LKS[2], xs[r() * 3 | 0], -19 - r() * 5.5); LKS[2].mover = true;   // 最後一隻不一樣：開著燈靠近，牠會沿著天花板衝過來
 }
@@ -1082,11 +1099,11 @@ function updateLurker(dt) {
         if (L.dy <= .03) { L.dy = -1; L.drip.visible = false; if (d2 < 11) { const k = 1 - d2 / 11; burst(1900 + Math.random() * 600, 9, .3 * k * k, .1, 'bandpass', clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d2, .5), -1, 1) * .8); } }
       }
       let lit = false;
-      if (flashOn && !(M.flk > 0) && d3 < 6 && segClear(P.x, P.z, L.x, L.z, .03)) {
+      if (flashOn && !flkAny() && d3 < 6 && segClear(P.x, P.z, L.x, L.z, .03)) {
         const cp = Math.cos(C.pitch); lit = (-Math.sin(C.yaw) * cp * dx + Math.sin(C.pitch) * dy - Math.cos(C.yaw) * cp * dz) / d3 > Math.cos(.17);
       }
       L.lit = lit ? L.lit + dt : Math.max(0, L.lit - dt * 2);
-      if (L.mover && L.state === 'wait' && flashOn && !(M.flk > 0) && d2 < 4.6 && d2 >= .5 && L.lit <= .2 && segClear(P.x, P.z, L.x, L.z, .03)) {
+      if (L.mover && L.state === 'wait' && flashOn && !flkAny() && d2 < 4.6 && d2 >= .5 && L.lit <= .2 && segClear(P.x, P.z, L.x, L.z, .03)) {
         L.state = 'rush'; L.why = 'rush'; L.t = .35; L.drip.visible = false; for (const e of L.eyes) e.visible = true; burst(1400, 4, .45, .3, 'bandpass');
       } else if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.why = d2 < .5 ? 'puddle' : 'lit'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
     } else if (L.state === 'rush') {                                 // 先抖一下，然後沿天花板爬過來；燈一關牠就停在那裡
@@ -1105,26 +1122,34 @@ function updateLurker(dt) {
 }
 function updateGame(dt, t) {
   if (playing && G.state === 'play') {
-    updateMonster(dt); if (G.state === 'play') updateLurker(dt);
+    for (const m of ACT) { if (G.state !== 'play') break; bind(m); updateMonster(dt); }
+    for (let i = 0; i < ACT.length; i++) for (let j = i + 1; j < ACT.length; j++) {     // 兩隻不要疊在一起
+      const a = ACT[i], b = ACT[j], ex = b.x - a.x, ez = b.z - a.z, e = Math.hypot(ex, ez);
+      if (e < .7 && e > 1e-3) { const k = (.7 - e) / 2 / e; a.x -= ex * k; a.z -= ez * k; b.x += ex * k; b.z += ez * k; collide(a, MR); collide(b, MR); }
+    }
+    if (G.state === 'play') updateLurker(dt);
     if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) startExit();
   }
   if (G.state === 'dying') updateDeath(dt);
   if (G.state === 'exit') updateExit(dt);
-  const pn = G.dk === 'mon' ? G.pn : 0;
-  // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
-  const chase = M.state === 'chase', ch = chase ? 1 : 0;
-  const cr = M.crawl += ((G.dk === 'mon' ? .12 : TYPE === 2 || (M.lunge && M.alert <= 0) ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * (G.dk ? 16 : 10)));
   const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
-  animMonster(dt, t, cr, chase, hsh); updateBreath(dt); updateClicks(dt);
-  const hn = Math.floor(t * 1.8), htT = M.still ? M.ht : chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
-  M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
-  monParts.head.rotation.z = M.ht * (1 - pn) + Math.sin(t * 31) * .14 * Math.max(cr, pn); monParts.head.rotation.x = mix(.15, .95, cr) + .3 * pn;
-  monParts.head.rotation.y = pn ? 0 : M.state === 'invest' && M.v < .1 && !M.still ? Math.sin(t * 1.7) * .9 : 0;
-  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0) + pn * .75;   // 下巴：平常微張、偶爾抽動，衝刺時大開
+  let gm = 0;
+  for (const m of ACT) {
+    bind(m); const kill = G.dM === m, pn = kill ? G.pn : 0, o = TYPE * 13.7;
+    // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
+    const chase = M.state === 'chase', ch = chase ? 1 : 0;
+    const cr = M.crawl += ((kill ? .12 : TYPE === 2 || (M.lunge && M.alert <= 0) ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * (G.dk ? 16 : 10)));
+    animMonster(dt, t, cr, chase, hsh); mon.rotation.x = 0;
+    const hn = Math.floor(t * 1.8) + o, htT = M.still ? M.ht : chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3 + o) * .08;
+    M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
+    monParts.head.rotation.z = M.ht * (1 - pn) + Math.sin(t * 31) * .14 * Math.max(cr, pn); monParts.head.rotation.x = mix(.15, .95, cr) + .3 * pn;
+    monParts.head.rotation.y = pn ? 0 : M.state === 'invest' && M.v < .1 && !M.still ? Math.sin(t * 1.7 + o) * .9 : 0;
+    monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2 + o) > .8 ? .18 : 0) + pn * .75;   // 下巴：平常微張、偶爾抽動，衝刺時大開
+    gm = Math.max(gm, TYPE === 2 ? 0 : ch * (M.lunge ? .6 : .3), clamp(1 - Math.hypot(P.x - M.x, P.z - M.z) / 4.5, 0, 1) * .7);   // 畫面干擾：牠越近越嚴重
+  }
+  updateBreath(dt); updateClicks(dt);
   poseDeath();
-  // 畫面干擾：牠越近越嚴重
-  const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
-  const gt = G.state === 'dead' || G.state === 'dying' ? 1 : G.state === 'play' ? Math.max(LKS.some(l => l.on && l.state !== 'wait') ? .95 : 0, TYPE === 2 ? 0 : ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
+  const gt = G.state === 'dead' || G.state === 'dying' ? 1 : G.state === 'play' ? Math.max(LKS.some(l => l.on && l.state !== 'wait') ? .95 : 0, gm) : 0;
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
@@ -1215,8 +1240,8 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
-TYPE = pickType(); applyType(); resetLurker();
-window.__dbg = { P, C, M, G, LKS, get LK() { return LKS[0]; }, get type() { return TYPE; }, setType(n) { FORCE = n; resetGame(); }, pickAt(sec) { return Math.floor(sec) % 4; }, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+COMBO = pickCombo(); resetMonsters(); resetLurker();
+window.__dbg = { P, C, get M() { return ACT[0] || MS[0]; }, MS, ACT, G, LKS, get LK() { return LKS[0]; }, get type() { return COMBO <= 4 ? COMBO - 1 : -1; }, get combo() { return COMBO; }, setType(n) { FORCE = n + 1; resetGame(); }, setCombo(k) { FORCE = k; resetGame(); }, comboAt, COMBOS, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, get LIMB() { return (ACT[0] || MS[0]).LIMB; }, get mon() { return (ACT[0] || MS[0]).mon; }, get monParts() { return (ACT[0] || MS[0]).parts; }, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
