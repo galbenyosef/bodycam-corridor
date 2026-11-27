@@ -509,7 +509,7 @@ addEventListener('touchstart', enableTouch, { passive: true, capture: true });
 const toggleFlash = () => { flashOn = !flashOn; sfxClick(); };
 
 overlay.addEventListener('click', () => {
-  if (G.state === 'dead' || G.state === 'win') resetGame();
+  if (G.state === 'dead' || G.state === 'win' || G.state === 'title') resetGame();
   G.state = 'play'; initAudio();
   playing = true; overlay.classList.add('hide');
   if (!touchMode && canvas.requestPointerLock) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
@@ -618,9 +618,17 @@ function initAudio() {
 }
 // 呼吸聲：越近越大聲，牠不動的時候最清楚；吸氣尖細、吐氣低沉帶顫動，節奏不規則
 const BR = { ph: 0, per: 2.6, lvl: 0, n: null };
+// 盲眼的：用一串喀喀聲探路（聽到就知道是牠）
+const CL = { t: 2, n: 0, g: 0 };
+function updateClicks(dt) {
+  if (TYPE !== 1 || G.state !== 'play' || !playing) return;
+  const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz); CL.t -= dt;
+  if (CL.n > 0) { CL.g -= dt; if (CL.g <= 0) { CL.n--; CL.g = .055 + Math.random() * .03; if (d < 14) { const k = 1 - d / 14; burst(2600 + Math.random() * 900, 14, .55 * k * k, .025, 'bandpass', clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d, .5), -1, 1) * .8); } } }
+  else if (CL.t <= 0) { CL.n = 3 + (Math.random() * 5 | 0); CL.t = 1.2 + Math.random() * 2.6; }
+}
 function updateBreath(dt) {
-  const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz), quiet = M.v < .15;
-  const lvl = G.state === 'play' && playing ? Math.pow(clamp(1 - d / (quiet ? 8 : 6), 0, 1), 1.5) * (quiet ? 1 : .6) : 0;
+  const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz), quiet = M.v < .15, tf = TYPE === 1 ? .35 : TYPE === 2 ? (M.still ? 1 : 0) : 1;   // 盲眼的呼吸很輕；怕光的只有被照住時才喘
+  const lvl = G.state === 'play' && playing ? tf * Math.pow(clamp(1 - d / (quiet ? 8 : 6), 0, 1), 1.5) * (quiet ? 1 : .6) : 0;
   BR.lvl += (lvl - BR.lvl) * (1 - Math.exp(-dt * 6));
   BR.ph += dt / BR.per; if (BR.ph >= 1) { BR.ph -= 1; BR.per = (M.lunge && M.state === 'chase' ? .75 : 2.3) * (.8 + .5 * Math.random()); }
   if (!AC || !BR.n) return;
@@ -680,7 +688,7 @@ const M = {};
 function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0, lunge: false, still: false, byLight: false }); }
 resetMonster();
 const mon = new THREE.Group(), monParts = {};
-const lurk = new THREE.Group(), lurkEyes = [];   // 第二種怪物：貼在天花板上的東西
+const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = null;   // 第二種怪物：貼在天花板上的東西
 {
   // 皮膚：蒼白、瘀青色斑塊、浮起的血管、皺摺（跟牆面同一套程式材質，精細度才對得上）
   const skinT = buildMaps(256, (u, v, o) => {
@@ -731,8 +739,8 @@ const lurk = new THREE.Group(), lurkEyes = [];   // 第二種怪物：貼在天�
   }
   const eg = new THREE.SphereGeometry(.011, 8, 6), em = new THREE.MeshBasicMaterial(); em.color.setRGB(1.3, .05, .02);   // 只用紅色：鏡頭色差會把白色亮點拆成紅綠藍三顆，單一顏色就不會
   for (const sx of [-1, 1]) {
-    mk(new THREE.SphereGeometry(.027, 8, 6), sx * .04, .035, -.094, head, dark, false);                                       // 深陷的眼窩
-    mk(eg, sx * .04, .035, -.116, head, em, false);                                                                          // 眼窩深處的反光
+    monSockets.push(mk(new THREE.SphereGeometry(.027, 8, 6), sx * .04, .035, -.094, head, dark, false));                                       // 深陷的眼窩
+    monEyes.push(mk(eg, sx * .04, .035, -.116, head, em, false));                                                                          // 眼窩深處的反光
   }
   const clawG = new THREE.ConeGeometry(.0085, .19, 5); clawG.rotateX(Math.PI); clawG.translate(0, -.095, 0);
   const toeG = new THREE.ConeGeometry(.01, .09, 5); toeG.rotateX(-Math.PI / 2); toeG.translate(0, 0, -.045);
@@ -770,10 +778,10 @@ const lurk = new THREE.Group(), lurkEyes = [];   // 第二種怪物：貼在天�
     mk(lump(new THREE.SphereGeometry(.11, 12, 9), .1, 15), 0, 0, 0, lh).scale.set(.9, 1.25, .9);
     mk(new THREE.SphereGeometry(.062, 8, 6), 0, -.1, 0, lh, dark, false).scale.set(1, .8, 1);                                  // 朝下張開的嘴
     for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, tt = mk(tooth, Math.cos(a) * .055, -.14, Math.sin(a) * .055, lh, bone, false); tt.rotation.x = Math.PI; tt.scale.y = 1.2 + .6 * Math.abs(Math.sin(i * 2.4)); }
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .5, e = mk(eg, Math.cos(a) * .085, .02 + .04 * Math.sin(i * 1.9), Math.sin(a) * .085, lh, em, false); e.visible = false; lurkEyes.push(e); }   // 被照到才睜開的眼睛
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .5, e = mk(eg, Math.cos(a) * .085, .02 + .04 * Math.sin(i * 1.9), Math.sin(a) * .085, lh, em, false); e.visible = false; e.userData.eye = true; }   // 被照到才睜開的眼睛
     lurk.visible = false; scene.add(lurk);
   }
-  mon.scale.setScalar(1.1);
+  monSkin = mm; mon.scale.setScalar(1.1);
   scene.add(mon);
 }
 function setOverlay(t, s) { document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
@@ -783,33 +791,62 @@ function endGame(kind) {
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   overlay.classList.remove('hide');
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; resetMonster(); resetLurker(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
 
+// 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
+// 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
+let TYPE = 0, FORCE = null;
+function pickType() { const q = new URLSearchParams(location.search).get('m'); return FORCE !== null ? FORCE : q !== null && q !== '' ? clamp(q | 0, 0, 3) : MANUAL ? 0 : Math.floor(Date.now() / 1000) % 4; }
+function applyType() {
+  mon.visible = TYPE !== 3; mon.scale.setScalar([1.1, 1.3, .74, 1.1][TYPE]);
+  monParts.head.scale.setScalar(TYPE === 1 ? 1.5 : TYPE === 2 ? 1.2 : 1);
+  for (const e of monEyes) e.visible = TYPE === 0;
+  for (const e of monSockets) { e.visible = TYPE !== 1; e.scale.setScalar(TYPE === 2 ? 1.6 : 1); }
+  monSkin.color.setHex([0xb8a79c, 0x86807c, 0xe2ddd4, 0xb8a79c][TYPE]);
+  if (TYPE === 3) { M.x = 0; M.z = -500; }
+}
+function monStep(gx, gz, dist, dt) {                                   // 沿路徑往目標走一段，並轉向
+  M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
+  let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
+  const wx = w[0] - M.x, wz = w[1] - M.z, wl = Math.hypot(wx, wz) || 1, st = Math.min(dist, wl);
+  M.x += wx / wl * st; M.z += wz / wl * st; collide(M, MR);
+  let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
+}
 function updateMonster(dt) {
+  if (TYPE === 3) return;
   M.age += dt; if (M.flk > 0) M.flk -= dt;
   let dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
   const los = segClear(M.x, M.z, P.x, P.z, .03);
-  const noiseR = speed > 2.6 ? 9 : speed > 1.0 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、躡手躡腳或不動＝無聲
+  const noiseR = TYPE === 1 ? (speed > 2.6 ? 14 : speed > 1.0 ? 7 : 0) : speed > 2.6 ? 9 : speed > 1.0 ? 2.2 : 0;            // 跑步遠遠聽到、走路很近才聽到、躡手躡腳或不動＝無聲
   let lit = false;
-  if (flashOn && los && d < 13) {                                    // 光錐有沒有照到牠
+  if (TYPE !== 1 && flashOn && los && d < 13 && !(TYPE === 2 && M.flk > 0)) {   // 光錐有沒有照到牠（盲眼的看不到光）
     const dot = (Math.sin(C.yaw) * dx + Math.cos(C.yaw) * dz) / Math.max(d, 1e-3) * Math.cos(C.pitch);
-    lit = dot > Math.cos(.5) || d < 1.2;
+    lit = dot > Math.cos(.5) || (TYPE === 0 && d < 1.2);
+  }
+  if (TYPE === 2) {                                                  // 怕光的：被照著就僵住，沒被照到就無聲靠過來；燈閃黑的瞬間牠會動
+    M.state = 'chase'; M.lunge = true; M.still = lit; M.fcd -= dt;
+    if (lit && d > 1.8 && M.fcd <= 0 && M.flk <= 0) { M.flk = .1 + mrnd() * .1; M.fcd = 1.2 + mrnd() * 2; }
+    const sp = lit ? 0 : d < 3 ? 4.6 : 1.9;
+    if (sp > 0) { monStep(P.x, P.z, sp * dt, dt); M.phase += sp / .7 * Math.PI * dt; }
+    M.v += (sp - M.v) * (1 - Math.exp(-dt * 8));
+    if (Math.hypot(P.x - M.x, P.z - M.z) < CATCH) endGame('dead');
+    return;
   }
   // 失去線索（燈關了、也沒聲音）：停在原地張望，然後往遠離玩家的方向繼續巡邏
   const giveUp = () => { M.state = 'invest'; M.tx = M.x; M.tz = M.z; M.isp = 0; M.wait = 6; M.age = 0; M.lost = 0; M.path = []; M.dir = P.z > M.z ? -1 : 1; M.still = true; };
   if (lit) { if (M.state !== 'chase') { M.state = 'chase'; M.alert = .6; } M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; }
-  else if (M.state === 'chase') { if ((flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; M.lost = 0; } else if (!flashOn && (M.lost += dt) > .15) giveUp(); }   // 關燈：幾乎立刻定住
+  else if (M.state === 'chase') { if ((TYPE !== 1 && flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; M.lost = 0; } else if ((TYPE === 1 || !flashOn) && (M.lost += dt) > .15) giveUp(); }   // 關燈：幾乎立刻定住
   else {
     let sp = 0;
     if (noiseR && d < noiseR) {
       // 牠不動的時候在牠旁邊弄出聲音：直接撲過來（不是慢慢走來查看）
       if (M.v < .15 && d < 3.5) { M.state = 'chase'; M.lunge = true; M.alert = 0; M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; M.fcd = 3; }
-      else sp = speed > 2.6 ? 2.4 : 2.1;
+      else sp = TYPE === 1 ? (speed > 2.6 ? 3.2 : 2.6) : speed > 2.6 ? 2.4 : 2.1;
     }
-    else if (flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
+    else if (TYPE !== 1 && flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
     if (M.state === 'chase') { /* 剛撲出來 */ }
     else if (sp) { M.state = 'invest'; M.tx = P.x; M.tz = P.z; M.isp = sp; M.wait = 2.6; M.age = 0; M.lost = 0; M.still = false; M.byLight = sp === 1.1; }
-    else if (M.state === 'invest' && M.isp > 0 && !flashOn && (M.lost += dt) > (M.byLight ? .15 : 1.2)) giveUp();
+    else if (M.state === 'invest' && M.isp > 0 && (TYPE === 1 || !flashOn) && (M.lost += dt) > (M.byLight ? .15 : 1.2)) giveUp();
   }
   let gx, gz, sp;
   if (M.state === 'patrol') { gx = 0; gz = M.dir < 0 ? -25 : -8; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
@@ -836,7 +873,7 @@ function updateMonster(dt) {
     let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
     // 手電筒被牠干擾：燈照得到牠的時候會閃黑一瞬間，亮回來牠已經更近（不會跳進 2.6 公尺內）
     M.fcd -= dt;
-    if (flashOn && los && d < 14 && M.state !== 'patrol' && M.fcd <= 0 && M.flk <= 0) {
+    if (TYPE === 0 && flashOn && los && d < 14 && M.state !== 'patrol' && M.fcd <= 0 && M.flk <= 0) {
       M.flk = .09 + mrnd() * .08; M.fcd = 1.6 + mrnd() * 2.2;
       for (let j = Math.min(1.4, d - 2.6); j > 0; j -= .2) move(Math.min(.2, j));
     }
@@ -864,7 +901,7 @@ function ik2(part, R, T, L1, L2, pole) {
   return _qi.copy(part.u.quaternion).multiply(part.l.quaternion).invert();   // 手掌/腳掌要抵銷掉的旋轉
 }
 function animMonster(dt, t, cr, chase, hsh) {
-  const S = 1.1, cy = Math.cos(M.yaw), sy = Math.sin(M.yaw);
+  const S = mon.scale.x, cy = Math.cos(M.yaw), sy = Math.sin(M.yaw);
   const toW = (lx, lz) => [M.x + (lx * cy + lz * sy) * S, M.z + (-lx * sy + lz * cy) * S];
   const toL = (wx, wz) => { const vx = (wx - M.x) / S, vz = (wz - M.z) / S; return [vx * cy - vz * sy, vx * sy + vz * cy]; };
   if (dt > 0 && MV.init) { const e = 1 - Math.exp(-dt * 12); MV.vx += (clamp((M.x - MV.x) / dt, -5, 5) - MV.vx) * e; MV.vz += (clamp((M.z - MV.z) / dt, -5, 5) - MV.vz) * e; }
@@ -875,10 +912,10 @@ function animMonster(dt, t, cr, chase, hsh) {
   const busy = [LIMB.some(l => l.grp === 0 && l.t >= 0), LIMB.some(l => l.grp === 1 && l.t >= 0)];
   for (const l of LIMB) {
     const drag = !l.arm && l.sx > 0 && cr < .5;                    // 平常右腳是拖著走的：步子小、幾乎不抬
-    const thr = (moving ? mix(.2, .36, cr) : .06) * (drag ? .55 : 1), over = moving ? thr * .9 : 0;
+    const thr = (moving ? mix(.2, .36, cr) : .06) * (drag ? .55 : 1) * S / 1.1, over = moving ? thr * .9 : 0;
     const [hx, hz] = l.arm ? toW(l.sx * .37, -.84) : toW(l.sx * mix(.1, .3, cr), mix(.02, .2, cr));
     const tx = hx + ux * over, tz = hz + uz * over, err = Math.hypot(l.px - hx, l.pz - hz);
-    if (!MV.init || err > 1.4 || (l.arm && cr < .5)) { l.px = hx; l.pz = hz; l.t = -1; l.lift = 0; continue; }   // 瞬移/重置/手沒著地：直接歸位
+    if (!MV.init || err > 1.4 * S || (l.arm && cr < .5)) { l.px = hx; l.pz = hz; l.t = -1; l.lift = 0; continue; }   // 瞬移/重置/手沒著地：直接歸位
     if (l.t < 0 && ((err > thr && !busy[1 - l.grp]) || err > thr * 2.4 + .05)) {
       l.t = 0; l.fx = l.px; l.fz = l.pz; l.n++; busy[l.grp] = true;
       l.T = clamp(moving ? .8 * thr / Math.max(v, .3) : .22, .07, .3) * (drag ? 1.5 : 1);
@@ -919,39 +956,50 @@ function animMonster(dt, t, cr, chase, hsh) {
 }
 // ── 天花板上的東西 ──
 // 牠不會動，貼在天花板某處往下滴黏液。光直接照到牠、或踩進地上那灘，牠就掉下來。平視的光照不到牠，要抬頭才會。
-const LK = { on: false, x: 0, z: 0, state: 'wait', t: 0, lit: 0, drip: 1, dy: -1, vy: 0, sx: 0, sz: 0 };
-const goo = new THREE.MeshStandardMaterial({ color: 0x1c0504, roughness: .06, transparent: true, opacity: .92 });
-const puddle = (() => { const g = new THREE.CircleGeometry(.42, 30), p = g.attributes.position;
-  for (let i = 1; i < p.count; i++) { const a = Math.atan2(p.getY(i), p.getX(i)), k = 1 + .18 * Math.sin(a * 3 + 1) + .1 * Math.sin(a * 7); p.setXY(i, p.getX(i) * k, p.getY(i) * k); }
-  const m = new THREE.Mesh(g, goo); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; m.visible = false; scene.add(m); return m; })();
-const dripM = new THREE.Mesh(new THREE.SphereGeometry(.022, 6, 5), goo); dripM.scale.y = 2.4; dripM.visible = false; scene.add(dripM);
-function placeLurker(x, z) {
-  LK.on = typeof x === 'number'; LK.state = 'wait'; LK.lit = 0; LK.drip = 1; LK.dy = -1;
-  lurk.visible = puddle.visible = LK.on; dripM.visible = false; for (const e of lurkEyes) e.visible = false;
-  if (LK.on) { LK.x = x; LK.z = z; lurk.position.set(x, H, z); lurk.rotation.set(0, x * 7 + z * 3, 0); puddle.position.set(x, .012, z); puddle.rotation.z = z; }
+const goo = new THREE.MeshStandardMaterial({ color: 0x2a0503, roughness: .05, transparent: true, opacity: .93 });
+const puddleG = (() => { const g = new THREE.CircleGeometry(.42, 30), p = g.attributes.position;
+  for (let i = 1; i < p.count; i++) { const a = Math.atan2(p.getY(i), p.getX(i)), k = 1 + .18 * Math.sin(a * 3 + 1) + .1 * Math.sin(a * 7); p.setXY(i, p.getX(i) * k, p.getY(i) * k); } return g; })();
+const dripG = new THREE.SphereGeometry(.022, 6, 5);
+const LKS = [0, 1, 2].map(i => {
+  const grp = i ? lurk.clone() : lurk, eyes = []; if (i) scene.add(grp); grp.traverse(o => { if (o.userData.eye) eyes.push(o); });
+  const puddle = new THREE.Mesh(puddleG, goo); puddle.rotation.x = -Math.PI / 2; puddle.receiveShadow = true; puddle.visible = false; scene.add(puddle);
+  const drip = new THREE.Mesh(dripG, goo); drip.scale.y = 2.4; drip.visible = false; scene.add(drip);
+  return { grp, eyes, puddle, drip, on: false, x: 0, z: 0, state: 'wait', t: 0, lit: 0, dripT: 1, dy: -1, vy: 0, sx: 0, sz: 0 };
+});
+function setLurk(L, x, z) {
+  L.on = typeof x === 'number'; L.state = 'wait'; L.lit = 0; L.dripT = .6 + Math.random() * 1.5; L.dy = -1;
+  L.grp.visible = L.puddle.visible = L.on; L.drip.visible = false; for (const e of L.eyes) e.visible = false;
+  if (L.on) { L.x = x; L.z = z; L.grp.position.set(x, H, z); L.grp.rotation.set(0, x * 7 + z * 3, 0); L.puddle.position.set(x, .012, z); L.puddle.rotation.z = z; }
 }
-function resetLurker() { if (MANUAL) placeLurker(null); else placeLurker([-.55, 0, .55][Math.floor(Math.random() * 3)], -7 - Math.random() * 17); }
+function placeLurker(x, z) { setLurk(LKS[0], x, z); setLurk(LKS[1], null); setLurk(LKS[2], null); }      // 測試用：只放一隻
+function resetLurker() {
+  if (TYPE !== 3) { placeLurker(null); return; }
+  const xs = [-.55, 0, .55], r = () => Math.random();
+  setLurk(LKS[0], xs[r() * 3 | 0], -6 - r() * 5); setLurk(LKS[1], xs[r() * 3 | 0], -12.5 - r() * 5); setLurk(LKS[2], xs[r() * 3 | 0], -19 - r() * 5.5);
+}
 function updateLurker(dt) {
-  if (!LK.on) return;
-  const dx = LK.x - P.x, dz = LK.z - P.z, d2 = Math.hypot(dx, dz), dy = H - .35 - EYE, d3 = Math.hypot(d2, dy);
-  if (LK.state === 'wait') {
-    LK.drip -= dt; if (LK.drip <= 0 && LK.dy < 0) { LK.dy = H - .85; LK.vy = 0; LK.drip = 1.4 + Math.random() * 2; }
-    if (LK.dy >= 0) {                                                // 一滴往下掉，落地「啪」一聲（越近越清楚，有左右方向）
-      LK.vy += 9.8 * dt; LK.dy -= LK.vy * dt; dripM.visible = true; dripM.position.set(LK.x, Math.max(LK.dy, .03), LK.z);
-      if (LK.dy <= .03) { LK.dy = -1; dripM.visible = false; if (d2 < 11) { const k = 1 - d2 / 11; burst(1900 + Math.random() * 600, 9, .3 * k * k, .1, 'bandpass', clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d2, .5), -1, 1) * .8); } }
+  for (const L of LKS) {
+    if (!L.on || G.state !== 'play') continue;
+    const dx = L.x - P.x, dz = L.z - P.z, d2 = Math.hypot(dx, dz), dy = H - .35 - EYE, d3 = Math.hypot(d2, dy);
+    if (L.state === 'wait') {
+      L.dripT -= dt; if (L.dripT <= 0 && L.dy < 0) { L.dy = H - .85; L.vy = 0; L.dripT = 1.4 + Math.random() * 2; }
+      if (L.dy >= 0) {                                               // 一滴往下掉，落地「啪」一聲（越近越清楚，有左右方向）
+        L.vy += 9.8 * dt; L.dy -= L.vy * dt; L.drip.visible = true; L.drip.position.set(L.x, Math.max(L.dy, .03), L.z);
+        if (L.dy <= .03) { L.dy = -1; L.drip.visible = false; if (d2 < 11) { const k = 1 - d2 / 11; burst(1900 + Math.random() * 600, 9, .3 * k * k, .1, 'bandpass', clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d2, .5), -1, 1) * .8); } }
+      }
+      let lit = false;
+      if (flashOn && !(M.flk > 0) && d3 < 6 && segClear(P.x, P.z, L.x, L.z, .03)) {
+        const cp = Math.cos(C.pitch); lit = (-Math.sin(C.yaw) * cp * dx + Math.sin(C.pitch) * dy - Math.cos(C.yaw) * cp * dz) / d3 > Math.cos(.17);
+      }
+      L.lit = lit ? L.lit + dt : Math.max(0, L.lit - dt * 2);
+      if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
+    } else if (L.state === 'tell') {                                 // 睜眼、抖一下
+      L.t -= dt; L.grp.rotation.z = Math.sin(L.t * 90) * .06; if (L.t <= 0) { L.state = 'drop'; L.t = 0; L.sx = L.x; L.sz = L.z; }
+    } else if (L.state === 'drop') {                                 // 掉下來
+      L.t += dt / .3; const u = Math.min(1, L.t);
+      L.grp.position.set(mix(L.sx, P.x, u), mix(H, EYE + .45, u * u), mix(L.sz, P.z, u));
+      if (u >= 1) { L.state = 'done'; G.cause = 'lurker'; endGame('dead'); }
     }
-    let lit = false;
-    if (flashOn && !(M.flk > 0) && d3 < 6 && segClear(P.x, P.z, LK.x, LK.z, .03)) {
-      const cp = Math.cos(C.pitch); lit = (-Math.sin(C.yaw) * cp * dx + Math.sin(C.pitch) * dy - Math.cos(C.yaw) * cp * dz) / d3 > Math.cos(.17);
-    }
-    LK.lit = lit ? LK.lit + dt : Math.max(0, LK.lit - dt * 2);
-    if (LK.lit > .2 || d2 < .5) { LK.state = 'tell'; LK.t = d2 < .5 ? .12 : .4; dripM.visible = false; for (const e of lurkEyes) e.visible = true; }
-  } else if (LK.state === 'tell') {                                   // 睜眼、抖一下
-    LK.t -= dt; lurk.rotation.z = Math.sin(LK.t * 90) * .06; if (LK.t <= 0) { LK.state = 'drop'; LK.t = 0; LK.sx = LK.x; LK.sz = LK.z; }
-  } else if (LK.state === 'drop') {                                   // 掉下來
-    LK.t += dt / .3; const u = Math.min(1, LK.t);
-    lurk.position.set(mix(LK.sx, P.x, u), mix(H, EYE + .45, u * u), mix(LK.sz, P.z, u));
-    if (u >= 1) { LK.state = 'done'; G.cause = 'lurker'; endGame('dead'); }
   }
 }
 function updateGame(dt, t) {
@@ -961,9 +1009,9 @@ function updateGame(dt, t) {
   }
   // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
   const chase = M.state === 'chase', ch = chase ? 1 : 0;
-  const cr = M.crawl += ((M.lunge && M.alert <= 0 ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
+  const cr = M.crawl += ((TYPE === 2 || (M.lunge && M.alert <= 0) ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
   const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
-  animMonster(dt, t, cr, chase, hsh); updateBreath(dt);
+  animMonster(dt, t, cr, chase, hsh); updateBreath(dt); updateClicks(dt);
   const hn = Math.floor(t * 1.8), htT = M.still ? M.ht : chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
   M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
   monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = mix(.15, .95, cr);
@@ -971,7 +1019,7 @@ function updateGame(dt, t) {
   monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
   // 畫面干擾：牠越近越嚴重
   const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
-  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(LK.on && LK.state !== 'wait' ? .95 : 0, ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
+  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(LKS.some(l => l.on && l.state !== 'wait') ? .95 : 0, TYPE === 2 ? 0 : ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
@@ -1060,8 +1108,8 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
-resetLurker();
-window.__dbg = { P, C, M, G, LK, setLurker: placeLurker, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+TYPE = pickType(); applyType(); resetLurker();
+window.__dbg = { P, C, M, G, LKS, get LK() { return LKS[0]; }, get type() { return TYPE; }, setType(n) { FORCE = n; resetGame(); }, pickAt(sec) { return Math.floor(sec) % 4; }, setLurker: placeLurker, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
