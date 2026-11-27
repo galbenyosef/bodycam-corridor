@@ -10,6 +10,7 @@ RUN="""
   const wps=cfg.wps||null; let wi=0, tc=null;
   while(t<cfg.secs && (d.G.state==='play'||d.G.state==='dying'||d.G.state==='exit')){
     if(cfg.offAt!==undefined && t>=cfg.offAt) d.setFlash(false);
+    if(cfg.stopAt!==undefined && t>=cfg.stopAt) for(const k in d.keys) d.keys[k]=false;
     if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
       if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
       else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }
@@ -72,6 +73,9 @@ T=[
  ("K4 [負向] 只有爬行者時走同一條路 → 右房間是空的,不會死在裡面", dict(type=0,x=2.6,z=-9.2,yaw=0,flash=False,keys=["KeyW"],secs=4), lambda r: r["end"]=="play" and r["act"]==[0]),
  ("K5 三種會走的:開燈站在起點 → 三隻各在走廊/右房/左房,最後被其中一隻抓到", dict(combo=11,x=0,z=-0.4,yaw=0,flash=True,secs=60), lambda r: r["act"]==[0,1,2] and r["end"]=="dead" and r["killer"] in (0,1,2)),
  ("K6 全部四種:三隻會走的+天花板三隻都在場", dict(combo=15,x=0.9,z=-0.4,flash=False,secs=2), lambda r: r["act"]==[0,1,2] and r["vis"]==[0,1,2] and r["nLurk"]==3),
+ ("R1 關燈貼牆一路跑向出口 → 爬行者聽到直接撲過來抓到", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW","ShiftLeft"],secs=30), lambda r: r["end"]=="dead" and r["killer"]==0 and "chase" in r["states"]),
+ ("R2 [負向] 同一條路改成潛行 → 逃出(確認不是把路堵死)", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW","KeyC"],secs=60), lambda r: r["end"]=="win"),
+ ("R3 跑到一半被聽到就停下不動 → 牠定住、不抓人", dict(x=0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW","ShiftLeft"],stopAt=4.0,secs=20), lambda r: r["end"]=="play" and "chase" in r["states"]),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:

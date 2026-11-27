@@ -953,7 +953,8 @@ function updateMonster(dt) {
     let sp = 0;
     if (noiseR && d < noiseR) {
       // 牠不動的時候在牠旁邊弄出聲音：直接撲過來（不是慢慢走來查看）
-      if (M.v < .15 && d < 3.5) { M.state = 'chase'; M.lunge = true; M.alert = 0; M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; M.fcd = 3; }
+      // 爬行者聽到跑步聲也一樣：趴下直接衝過來（以前只是走過來查看，關著燈一路跑就能從牠旁邊衝過去）
+      if ((M.v < .15 && d < 3.5) || (TYPE === 0 && speed > 2.6)) { M.state = 'chase'; M.lunge = true; M.alert = 0; M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; M.fcd = 3; }
       else sp = TYPE === 1 ? (speed > 2.6 ? 3.2 : 2.6) : speed > 2.6 ? 2.4 : 2.1;
     }
     else if (TYPE !== 1 && flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
