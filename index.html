@@ -27,12 +27,24 @@
     flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;
     font-family:ui-monospace,Menlo,Consolas,"Courier New","Noto Sans TC",monospace;padding:20px}
   #start.hide{display:none}
-  #start.dead{background:rgba(0,0,0,.3);justify-content:flex-end;padding-bottom:9vh}
+  #start.dead{background:linear-gradient(to bottom,rgba(0,0,0,.1) 40%,rgba(0,0,0,.9));justify-content:flex-end;padding-bottom:7vh}
   #start.dead p{display:none}
+  #start #ovH{display:none;color:#e9e9e9;letter-spacing:.08em;margin-top:.2em}
+  #start.dead #ovH{display:block}
+  #start.dead h2{margin-bottom:.5em}
+  #start.dead h1{font-size:clamp(18px,3.4vw,30px)}
+  #start .r{color:#cfcfcf;letter-spacing:.04em}
+  #start #rot{display:none;color:#fff;font-size:17px}
+  body.touch #start .pc,body:not(.touch) #start .ph{display:none}
+  body:has(#start:not(.hide)) #lightBtn,body:has(#start:not(.hide)) #joy{visibility:hidden}   /* 還沒開始/暫停/死亡時不顯示觸控鈕 */
+  body:has(#start:not(.hide):not(.dead)) #bl,body:has(#start:not(.hide):not(.dead)) #br{opacity:0}
+  @keyframes pulse{50%{opacity:.5}}
+  @media (max-height:430px){#start{padding:10px 20px}#start h1{font-size:26px}#start h2{margin-bottom:.7em;font-size:16px}#start p{font-size:13px;line-height:1.5}}
+  @media (orientation:portrait){body.touch #start:not(.dead)>*{display:none}body.touch #start:not(.dead)>h1,body.touch #start:not(.dead)>#rot{display:block}}
   #start h1{font-size:clamp(22px,5vw,44px);letter-spacing:.3em;margin:0 0 .2em;font-weight:700}
-  #start h2{font-size:clamp(15px,2.6vw,22px);margin:0 0 1.4em;font-weight:400;color:#ff4a4a;
-    animation:blink 1.4s steps(1) infinite}
-  #start p{margin:.25em 0;font-size:clamp(12px,1.9vw,15px);color:#b9b9b9;line-height:1.7}
+  #start h2{font-size:clamp(15px,2.6vw,22px);margin:0 0 1.2em;font-weight:400;color:#ff5c5c;
+    animation:pulse 1.4s ease-in-out infinite}
+  #start p{max-width:680px;margin:.25em 0;font-size:clamp(12px,1.9vw,15px);color:#b9b9b9;line-height:1.7}
   #start b{color:#fff;font-weight:600}
   #lightBtn{position:fixed;z-index:6;left:50%;bottom:max(14px,3vh);transform:translateX(-50%);
     display:none;padding:10px 16px;border:1.5px solid rgba(255,255,255,.55);border-radius:6px;color:#fff;
@@ -61,11 +73,16 @@ R <span id="vuR">□□□□□□□□□□</span></div>
 <div id="start">
   <h1 id="ovT">BODYCAM</h1>
   <h2 id="ovS">● 點一下開始</h2>
+  <p id="ovH"></p>
+  <p id="rot">請把手機橫放</p>
   <p style="color:#e9e9e9">逃出去：走廊盡頭左側，有綠燈的那扇門。</p>
-  <p>路上有東西在巡邏。<b>燈光照到牠，牠會衝過來</b>；燈開著，牠也會慢慢靠近。</p>
-  <p><b>關燈、站著不動</b>，牠就察覺不到你，追到一半也會停下。走路要很近才會被聽到，跑步遠遠就會被聽到，<b>躡手躡腳</b>完全沒聲音。</p>
-  <p style="margin-top:1.2em"><b>電腦</b>　滑鼠看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>C</b> 躡手躡腳　<b>F</b> 手電筒　<b>Esc</b> 暫停</p>
-  <p><b>手機</b>　左下搖桿＝輕推躡手躡腳、推到底走路　右半邊拖曳＝轉視角　下方 LIGHT＝手電筒　建議戴耳機</p>
+  <p class="r" style="margin-top:.9em">前一班的紀錄：每一班遇到的未必相同。先認，再動。</p>
+  <p class="r">同一束光，有時是邀請，有時是門閂。</p>
+  <p class="r">沒有眼睛的，聽得最遠。停下來的，也還在聽。</p>
+  <p class="r">滴答未必是水。留神腳下，別急著找源頭。</p>
+  <p class="pc" style="margin-top:1.1em"><b>滑鼠</b> 看　<b>WASD</b> 移動　<b>Shift</b> 跑　<b>C</b> 躡手躡腳　<b>F</b> 手電筒　<b>Esc</b> 暫停</p>
+  <p class="ph" style="margin-top:.9em"><b>左側搖桿</b> 輕推＝躡手躡腳、推到底＝走路　<b>右側拖曳</b> 轉視角</p>
+  <p class="ph"><b>LIGHT</b> 手電筒　建議戴耳機</p>
 </div>
 
 <script type="module">
@@ -497,7 +514,7 @@ function resize() {
   camera.aspect = a; camera.fov = 2 * Math.atan(T) * 180 / Math.PI; camera.updateProjectionMatrix();
   U.uAspect.value = a; U.uK.value = k; U.uTan.value = T;
 }
-addEventListener('resize', () => { resize(); G.redraw = true; }); resize();
+addEventListener('resize', () => { resize(); G.redraw = true; if (touchMode && innerHeight > innerWidth && playing && G.state === 'play') { playing = false; joy.x = joy.y = 0; setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); } }); resize();
 
 /* ───────────────────────── 輸入 ───────────────────────── */
 const P = { x: 0, z: -0.4, yaw: 0, pitch: 0, vx: 0, vz: 0 }, C = { yaw: 0, pitch: 0, roll: 0 };
@@ -506,13 +523,13 @@ let playing = false, locked = false;
 const overlay = document.getElementById('start'), lightBtn = document.getElementById('lightBtn'), joyEl = document.getElementById('joy');
 let touchMode = false;
 const homeJoy = () => { joyEl.style.left = '92px'; joyEl.style.top = 'calc(100% - 190px)'; joyEl.firstChild.style.transform = ''; };
-function enableTouch() { if (touchMode) return; touchMode = true; lightBtn.style.display = 'block'; joyEl.style.display = 'block'; homeJoy(); }
+function enableTouch() { if (touchMode) return; touchMode = true; document.body.classList.add('touch'); lightBtn.style.display = 'block'; joyEl.style.display = 'block'; homeJoy(); }
 if (isTouch) enableTouch();
 addEventListener('touchstart', enableTouch, { passive: true, capture: true });
 const toggleFlash = () => { flashOn = !flashOn; sfxClick(); };
 
 overlay.addEventListener('click', () => {
-  if (G.state === 'dying') return;
+  if (G.state === 'dying' || (touchMode && innerHeight > innerWidth && G.state !== 'dead')) return;   // 手機直向：先橫放
   if (G.state === 'dead' || G.state === 'win' || G.state === 'title') resetGame();
   G.state = 'play'; initAudio();
   playing = true; overlay.classList.add('hide');
@@ -792,7 +809,7 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
 function setOverlay(t, s) { document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
 function endGame(kind) {
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
-  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : '有些東西，不去照牠就不會醒。') : ['光把牠請來。牠停下時，耳朵還醒著。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][TYPE] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   overlay.classList.toggle('dead', kind === 'dead');
   if (kind !== 'dead') overlay.classList.remove('hide');             // 死亡：先定格一下才出字（見 frame）
@@ -1036,7 +1053,7 @@ function updateLurker(dt) {
         const cp = Math.cos(C.pitch); lit = (-Math.sin(C.yaw) * cp * dx + Math.sin(C.pitch) * dy - Math.cos(C.yaw) * cp * dz) / d3 > Math.cos(.17);
       }
       L.lit = lit ? L.lit + dt : Math.max(0, L.lit - dt * 2);
-      if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
+      if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.why = d2 < .5 ? 'puddle' : 'lit'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
     } else if (L.state === 'tell') {                                 // 睜眼、抖一下
       L.t -= dt; L.grp.rotation.z = Math.sin(L.t * 90) * .06; if (L.t <= 0) die(L);   // 掉下來（見 updateDeath）
     }
