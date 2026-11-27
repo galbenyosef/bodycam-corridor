@@ -2,3 +2,6 @@ tests_game.py
 .gitignore
 tests_lang.py
 bots_combo.py
+README.md
+LICENSE
+docs
