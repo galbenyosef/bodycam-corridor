@@ -656,24 +656,78 @@ function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20
 resetMonster();
 const mon = new THREE.Group(), monParts = {};
 {
-  const mm = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: .7 });
-  const mk = (g, x, y, z, parent = mon) => { const m = new THREE.Mesh(g, mm); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
-  const limb = (r0, r1, len) => { const g = new THREE.CylinderGeometry(r0, r1, len, 7); g.translate(0, -len / 2, 0); return g; };
+  // 皮膚：蒼白、瘀青色斑塊、浮起的血管、皺摺（跟牆面同一套程式材質，精細度才對得上）
+  const skinT = buildMaps(256, (u, v, o) => {
+    const n1 = fbm(u * 6, v * 6, 6, 6, 5, 61), n2 = fbm(u * 24, v * 24, 24, 24, 4, 67);
+    const ve = sstep(.9, .985, 1 - Math.abs(fbm(u * 5 + 1.7, v * 5, 5, 5, 4, 71) * 2 - 1));
+    const wr = fbm(u * 40, v * 5, 40, 5, 3, 77), bl = sstep(.52, .74, fbm(u * 3 + 4, v * 3, 3, 3, 4, 83));
+    const c = .36 + .24 * n1 + .1 * (n2 - .5);
+    let r = c, g = c * .9, bb = c * .86;
+    r *= 1 - .45 * bl; g *= 1 - .62 * bl; bb *= 1 - .5 * bl;
+    r = mix(r, .17, ve * .85); g = mix(g, .06, ve * .85); bb = mix(bb, .11, ve * .85);
+    o.r = r; o.g = g; o.b = bb; o.h = n2 * .5 + wr * .55 + ve * .7 - bl * .2; o.rough = clamp(.78 - .5 * sstep(.5, .8, n1), .12, 1);
+  }, 4);
+  const mm = new THREE.MeshStandardMaterial({ map: skinT.map, normalMap: skinT.normalMap, roughnessMap: skinT.roughnessMap, color: 0xb8a79c });
+  const bone = new THREE.MeshStandardMaterial({ color: 0xb9ad8c, roughness: .45 });
+  const claw = new THREE.MeshStandardMaterial({ color: 0x15100d, roughness: .3 });
+  const dark = new THREE.MeshBasicMaterial({ color: 0x030202 });
+  const mk = (g, x, y, z, parent = mon, mat = mm, sh = true) => { const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.castShadow = sh; m.receiveShadow = true; parent.add(m); return m; };
+  // 讓表面凹凸不平（依位置連續擾動，接縫不會裂開）
+  const lump = (g, a, f = 11) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.sin(x * f * 1.3 + y * f * 2.1 + z * f * 1.7) * Math.sin(x * f * 2.3 - z * f * 1.1 + y * f * .7); p.setXYZ(i, x * (1 + a * h), y, z * (1 + a * h)); } g.computeVertexNormals(); return g; };
+  const limb = (r0, r1, len, a = .16) => { const g = new THREE.CylinderGeometry(r0, r1, len, 8, 5); lump(g, a, 14); g.translate(0, -len / 2, 0); return g; };
+  const spikeG = (r, len) => { const g = new THREE.ConeGeometry(r, len, 5); g.translate(0, len / 2, 0); return g; };   // 底在原點、尖端朝 +y
   const body = new THREE.Group(); mon.add(body); monParts.body = body;
-  const torso = mk(new THREE.CylinderGeometry(.2, .13, .66, 9), 0, 1.17, -.04, body); torso.scale.z = .62; torso.rotation.x = -.34;   // 駝背、窄腰
-  mk(new THREE.SphereGeometry(.07, 7, 5), -.2, 1.44, -.13, body); mk(new THREE.SphereGeometry(.07, 7, 5), .2, 1.44, -.13, body);          // 肩
-  mk(limb(.045, .04, .14), 0, 1.56, -.17, body).rotation.x = -.6;                                                                         // 前伸的脖子
-  const head = mk(new THREE.SphereGeometry(.105, 10, 8), .02, 1.6, -.25, body); head.scale.set(.92, 1.25, 1.05); monParts.head = head;
-  const eg = new THREE.SphereGeometry(.012, 6, 4), em = new THREE.MeshBasicMaterial(); em.color.setRGB(1.5, 1.15, .8);
-  for (const sx of [-1, 1]) { const e = new THREE.Mesh(eg, em); e.position.set(sx * .042, .015, -.098); head.add(e); }
+  mk(lump(new THREE.SphereGeometry(.1, 9, 7), .15), 0, .9, .0, body).scale.set(1.3, .7, .8);                                 // 骨盆
+  const belly = mk(limb(.075, .095, .3), 0, 1.2, -.035, body); belly.rotation.x = -.2; belly.scale.z = .7;                 // 凹陷的腹部
+  const cage = mk(lump(new THREE.CylinderGeometry(.165, .1, .36, 12, 6), .1, 13), 0, 1.3, -.075, body); cage.scale.z = .7; cage.rotation.x = -.38;   // 胸腔
+  for (let i = 0; i < 6; i++) {                                                                                               // 一根根肋骨
+    const rb = mk(new THREE.TorusGeometry(.172 - i * .013, .011, 5, 18), 0, 1.41 - i * .048, -.115 + i * .018, body, mm, false);
+    rb.rotation.x = Math.PI / 2 - .12; rb.scale.set(1, .72, 1);
+  }
+  const sp = spikeG(.017, .085);
+  for (let i = 0; i < 9; i++) { const y = .97 + i * .068; const v = mk(sp, 0, y, .082 - (y - 1.1) * .34, body, mm, false); v.rotation.x = Math.PI / 2 - .5; v.scale.setScalar(.7 + .5 * Math.sin(i * .45)); }   // 脊椎骨刺
+  for (const sx of [-1, 1]) {
+    const bl = mk(spikeG(.05, .2), sx * .1, 1.33, .0, body); bl.rotation.set(1.05, 0, -sx * .35); bl.scale.z = .45;        // 突出的肩胛骨
+    mk(lump(new THREE.SphereGeometry(.05, 7, 5), .2), sx * .215, 1.44, -.13, body);
+    const sk = mk(spikeG(.02, .1), sx * .23, 1.46, -.12, body, mm, false); sk.rotation.z = -sx * .5;
+  }
+  mk(limb(.032, .028, .22), 0, 1.62, -.21, body).rotation.x = -.6;                                                          // 細長前伸的脖子
+  const head = new THREE.Group(); head.position.set(.015, 1.65, -.28); body.add(head); monParts.head = head;
+  mk(lump(new THREE.SphereGeometry(.095, 14, 10), .09, 17), 0, .03, .0, head).scale.set(.8, 1.1, 1.2);                       // 拉長的頭顱
+  mk(new THREE.SphereGeometry(.05, 8, 6), 0, -.06, -.07, head, dark, false).scale.set(.78, 1.15, .7);                         // 張開的嘴（黑洞）
+  const jaw = new THREE.Group(); jaw.position.set(0, -.05, .01); head.add(jaw); monParts.jaw = jaw;
+  mk(lump(new THREE.SphereGeometry(.066, 9, 6), .1), 0, -.045, -.05, jaw, mm, false).scale.set(.72, .42, 1.15);
+  const tooth = new THREE.ConeGeometry(.0055, .034, 4);
+  for (let i = 0; i < 7; i++) {
+    const tx = (i - 3) * .0115, tz = -.108 + Math.abs(i - 3) * .008, k = .75 + .5 * Math.abs(Math.sin(i * 2.4));
+    const up = mk(tooth, tx, -.022, tz, head, bone, false); up.rotation.x = Math.PI; up.scale.y = k;                           // 上排針狀牙
+    mk(tooth, tx * .92, -.02, tz + .012 - .05, jaw, bone, false).scale.y = k * .9;                                           // 下排
+  }
+  const eg = new THREE.SphereGeometry(.0085, 6, 4), em = new THREE.MeshBasicMaterial(); em.color.setRGB(1.6, 1.2, .8);
+  for (const sx of [-1, 1]) {
+    mk(new THREE.SphereGeometry(.027, 8, 6), sx * .04, .035, -.094, head, dark, false);                                       // 深陷的眼窩
+    mk(eg, sx * .04, .035, -.116, head, em, false);                                                                          // 眼窩深處的反光
+  }
+  const clawG = new THREE.ConeGeometry(.0085, .19, 5); clawG.rotateX(Math.PI); clawG.translate(0, -.095, 0);
+  const toeG = new THREE.ConeGeometry(.01, .09, 5); toeG.rotateX(-Math.PI / 2); toeG.translate(0, 0, -.045);
   for (const sx of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(sx * .23, 1.43, -.13); body.add(arm);
-    mk(limb(.042, .03, .5), 0, 0, 0, arm); const fore = mk(limb(.03, .022, .52), 0, -.5, 0, arm); fore.rotation.x = .35;                // 過長的手臂
-    mk(new THREE.SphereGeometry(.04, 6, 4), 0, -.54, 0, fore).scale.set(.8, 1.7, .6);
+    mk(limb(.032, .023, .52), 0, 0, 0, arm);
+    mk(lump(new THREE.SphereGeometry(.033, 6, 5), .2), 0, -.52, 0, arm, mm, false);                                           // 手肘骨節
+    mk(spikeG(.014, .08), 0, -.52, .02, arm, mm, false).rotation.x = Math.PI / 2;
+    const fore = mk(limb(.024, .015, .56), 0, -.52, 0, arm); fore.rotation.x = .35;                                           // 過長的前臂
+    mk(new THREE.SphereGeometry(.028, 6, 4), 0, -.575, 0, fore, mm, false).scale.set(1.1, 1.3, .6);
+    for (let i = 0; i < 4; i++) { const c = mk(clawG, (i - 1.5) * .014, -.6, 0, fore, claw, false); c.rotation.set(.22 + .1 * Math.sin(i * 3.1), 0, (i - 1.5) * .17); }   // 長爪
     monParts[sx < 0 ? 'armL' : 'armR'] = arm;
     const leg = new THREE.Group(); leg.position.set(sx * .09, .88, 0); mon.add(leg);
-    mk(limb(.065, .045, .46), 0, 0, 0, leg); mk(limb(.045, .035, .44), 0, -.44, 0, leg); monParts[sx < 0 ? 'legL' : 'legR'] = leg;
+    mk(limb(.052, .034, .46), 0, 0, 0, leg);
+    mk(lump(new THREE.SphereGeometry(.043, 6, 5), .2), 0, -.45, -.008, leg, mm, false);                                       // 膝蓋骨節
+    mk(limb(.034, .02, .44), 0, -.44, 0, leg);
+    mk(new THREE.SphereGeometry(.04, 7, 5), 0, -.865, -.05, leg, mm, false).scale.set(.7, .4, 1.9);
+    for (let i = 0; i < 3; i++) mk(toeG, (i - 1) * .02, -.875, -.12, leg, claw, false).rotation.y = -(i - 1) * .22;
+    monParts[sx < 0 ? 'legL' : 'legR'] = leg;
   }
+  mon.scale.setScalar(1.1);
   scene.add(mon);
 }
 function setOverlay(t, s) { document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
@@ -758,6 +812,7 @@ function updateGame(dt, t) {
   M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
   monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = .95 * cr;
   monParts.head.rotation.y = M.state === 'invest' && M.v < .1 ? Math.sin(t * 1.7) * .9 : 0;
+  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
   // 畫面干擾：牠越近越嚴重
   const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
   const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(ch * .55, clamp(1 - d / 4.5, 0, 1) * .7) : 0;
