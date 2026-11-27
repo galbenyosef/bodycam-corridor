@@ -72,7 +72,7 @@ python3 bots_combo.py /tmp/bots.json  # scripted players try all 15 combinations
 
 ## Credits
 
-- This started from a prompt shared by **徐人崢** — [original post](https://www.facebook.com/share/1FMnemVbaQ/?mibextid=wwXIfr). Thank you for sharing it. The monsters, sound, languages and tests were built on top of that starting point.
+- This started from a prompt shared by **徐人崢** (尼可老爹 · 尼可創意) — [Facebook](https://www.facebook.com/share/1FMnemVbaQ/?mibextid=wwXIfr). Thank you for sharing it. The monsters, sound, languages and tests were built on top of that starting point.
 - Built with a lot of help from AI coding assistants (Claude for the code, with Codex as a second opinion on wording and layout).
 - [three.js](https://threejs.org/) (MIT).
 
