@@ -8,7 +8,8 @@ RUN="""
   for(const k of (cfg.keys||[])) d.keys[k]=true;
   let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null, tOff=null, mA=null, stillMove=-1, pounce=false, farSum=0, farN=0, nearMax=0, breath0=null, maxBreath=0, standLunge=0;
   const wps=cfg.wps||null; let wi=0, tc=null;
-  while(t<cfg.secs && (d.G.state==='play'||d.G.state==='dying')){
+  while(t<cfg.secs && (d.G.state==='play'||d.G.state==='dying'||d.G.state==='exit')){
+    if(cfg.offAt!==undefined && t>=cfg.offAt) d.setFlash(false);
     if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
       if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
       else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }
@@ -26,7 +27,7 @@ RUN="""
     if(breath0===null) breath0=d.breath; if(d.breath>maxBreath) maxBreath=d.breath;
     if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
   }
-  return {end:d.G.state, type:d.type, nLurk:d.LKS.filter(l=>l.on).length, monVis:d.mon.visible, cause:d.G.cause||null, lk:d.LK.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
+  return {end:d.G.state, why:d.LK.why||null, lkz:+d.LK.z.toFixed(2), door:+d.door.toFixed(2), type:d.type, nLurk:d.LKS.filter(l=>l.on).length, monVis:d.mon.visible, cause:d.G.cause||null, lk:d.LK.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
 }"""
 T=[
  ("T1 關燈貼牆不動,牠走過去 → 存活", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["end"]=="play" and r["minD"]<1.2 and r["states"]==["patrol"]),
@@ -59,6 +60,10 @@ T=[
  ("F1 怕光的:燈一直照著牠站著不動 → 牠靠不過來", dict(type=2,x=0,z=-3,yaw=0,flash=True,secs=40), lambda r: r["type"]==2 and r["end"]=="play" and r["minD"]>0.8),
  ("F2 [負向] 怕光的:關燈站著 → 被抓", dict(type=2,x=0,z=-3,yaw=0,flash=False,secs=30), lambda r: r["end"]=="dead"),
  ("F3 [負向] 怕光的:開燈但背對牠 → 被抓", dict(type=2,x=0,z=-3,yaw=180,flash=True,secs=30), lambda r: r["end"]=="dead"),
+ ("M1 會動的那隻:開著燈走近 → 牠衝過來", dict(x=0,z=-0.4,yaw=0,flash=True,keys=["KeyW"],lurker=[0,-9,True],secs=10), lambda r: r["end"]=="dead" and r["cause"]=="lurker" and r["why"]=="rush" and r["P"][1]>-6),
+ ("M2 [負向] 同一隻,關著燈貼牆走過去 → 牠不動", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW"],lurker=[0,-9,True],secs=8), lambda r: r["end"]=="play" and r["lk"]=="wait" and r["lkz"]==-9 and r["P"][1]<-11),
+ ("M3 牠開始衝之後關燈 → 停在半路,人沒事", dict(x=0,z=-5,yaw=0,flash=True,offAt=0.7,lurker=[0,-9,True],secs=6), lambda r: r["end"]=="play" and r["lk"]=="wait" and -9<r["lkz"]<-5.7),
+ ("M4 [負向] 不會動的那隻,開著燈平視走近貼牆繞過 → 牠不動", dict(x=-0.9,z=-0.4,yaw=0,flash=True,keys=["KeyW"],lurker=[0,-9],secs=8), lambda r: r["end"]=="play" and r["lk"]=="wait" and r["lkz"]==-9),
  ("C1 天花板局:三隻都在、沒有會走的怪物,站走廊中央不動 → 沒事", dict(type=3,x=0,z=-0.4,yaw=0,flash=False,secs=45), lambda r: r["type"]==3 and r["nLurk"]==3 and not r["monVis"] and r["end"]=="play"),
  ("F4 怕光的:燈一路對著牠、貼牆從牠旁邊擠過去、倒退走到出口 → 逃出", dict(type=2,x=-0.9,z=-0.4,yaw=0,flash=True,aim=True,secs=90), lambda r: r["end"]=="win" and r["minD"]<1.3),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),

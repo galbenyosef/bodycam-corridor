@@ -28,6 +28,7 @@
     font-family:ui-monospace,Menlo,Consolas,"Courier New","Noto Sans TC",monospace;padding:20px}
   #start.hide{display:none}
   #start.dead{background:linear-gradient(to bottom,rgba(0,0,0,.1) 35%,rgba(0,0,0,.82) 62%,rgba(0,0,0,.94));justify-content:flex-end;padding-bottom:7vh}
+  #start.win{background:rgba(0,0,0,.45)}
   #start.dead p,#start.win p,#start.pause p.goal{display:none}
   #start.dead h1,#start.dead #ovH{text-shadow:0 0 8px #000,0 0 3px #000}
   #start #ovH{display:none;color:#e9e9e9;letter-spacing:.08em;margin-top:.2em}
@@ -529,7 +530,7 @@ addEventListener('touchstart', enableTouch, { passive: true, capture: true });
 const toggleFlash = () => { flashOn = !flashOn; sfxClick(); };
 
 overlay.addEventListener('click', () => {
-  if (G.state === 'dying' || (touchMode && innerHeight > innerWidth && G.state !== 'dead')) return;   // 手機直向：先橫放
+  if (G.state === 'dying' || G.state === 'exit' || (touchMode && innerHeight > innerWidth && G.state !== 'dead')) return;   // 手機直向：先橫放
   if (G.state === 'dead' || G.state === 'win' || G.state === 'title') resetGame();
   G.state = 'play'; initAudio();
   playing = true; overlay.classList.add('hide');
@@ -537,7 +538,7 @@ overlay.addEventListener('click', () => {
 });
 document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === canvas;
-  if (was && !locked && G.state === 'dying') return;
+  if (was && !locked && (G.state === 'dying' || G.state === 'exit')) return;
   if (was && !locked) { playing = false; if (G.state === 'play') setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
 });
 addEventListener('mousemove', e => {
@@ -693,11 +694,37 @@ function sfxDeath() {                                             // 人的尖�
   rough.start(t); vib.start(t); rough.stop(t + dur + .05); vib.stop(t + dur + .05);
   burst(900, .3, .35, .09);                                        // 被抓到那一下的撞擊
 }
-const sfxWin = () => { tone(330, 660, .2, .8); burst(400, .6, .15, .8, 'lowpass'); };
+const sfxWin = () => {};                                          // 逃出去不再有提示音：聲音就是那扇門
 
 /* ───────────────────────── 出口 ───────────────────────── */
 const EXIT = { x: -0.85, z: -27.6 };
-box(-1.24, -1.17, 0, 2.05, -28.1, -27.1, metalMat, false, 1);
+const doorPivot = new THREE.Group(); doorPivot.position.set(-1.205, 0, -28.1); scene.add(doorPivot);
+doorPivot.attach(box(-1.24, -1.17, 0, 2.05, -28.1, -27.1, metalMat, false, 1));                 // 門板：鉸鏈在遠的那一側，往走廊這邊開
+const portalMat = new THREE.MeshBasicMaterial({ color: 0x000000 }), portal = new THREE.Mesh(new THREE.PlaneGeometry(1, 2.05), portalMat);
+portal.position.set(-1.166, 1.025, -27.6); portal.rotation.y = Math.PI / 2; portal.visible = false; scene.add(portal);   // 門後面：外頭的光
+const outLight = new THREE.PointLight(0xbcd6ff, 0, 7, 2); outLight.position.set(-1.0, 1.3, -27.6); scene.add(outLight);
+function setDoor(a, k) { doorPivot.rotation.y = a; portal.visible = a > .01; portalMat.color.setRGB(.5 * k, .68 * k, .95 * k); outLight.intensity = 7 * k; }
+function sfxCreak(dur) {                                            // 生鏽鉸鏈：很低的鋸齒波一卡一卡地滑，經過幾個尖銳的共振峰
+  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; g.gain.setValueAtTime(0, t);
+  let x = t, f = 55; while (x < t + dur) { const u = (x - t) / dur; f = clamp(f + (Math.random() - .42) * 34, 42 + 50 * u, 120 + 90 * u); o.frequency.linearRampToValueAtTime(f, x); g.gain.linearRampToValueAtTime(Math.random() < .18 ? .03 : .55 + Math.random() * .45, x); x += .04 + Math.random() * .15; }
+  g.gain.linearRampToValueAtTime(0, t + dur + .12);
+  for (const [fr, q, k] of [[640, 6, .5], [1280, 11, 1], [2850, 14, .8], [4300, 10, .35]]) { const b = AC.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = fr * (.94 + Math.random() * .12); b.Q.value = q; const gg = AC.createGain(); gg.gain.value = k * 1.3; o.connect(b); b.connect(gg); gg.connect(g); }
+  if (AC.createStereoPanner) { const pn = AC.createStereoPanner(); pn.pan.value = -.45; g.connect(pn); pn.connect(master); } else g.connect(master);
+  o.start(t); o.stop(t + dur + .2);
+}
+// 走到門口：不直接結束。退半步、門慢慢被推開（嘰——）、外頭的光照進來、走進去
+function startExit() { if (G.state !== 'play') return; G.state = 'exit'; G.xT = 0; G.xs = 0; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false; P.vx = P.vz = 0; }
+function updateExit(dt) {
+  G.xT += dt; const T = G.xT, k = 1 - Math.exp(-dt * 3.2);
+  if (T < 2.9) { P.x += (.6 - P.x) * k; P.z += (-26.35 - P.z) * k; } else { const k2 = 1 - Math.exp(-dt * 2.2); P.x += (-1.05 - P.x) * k2; P.z += (-27.6 - P.z) * k2; }
+  lookAt(-1.2, 1.25, -27.6, dt * .4);
+  if (G.xs === 0 && T > .35) { G.xs = 1; burst(160, 2, .7, .12, 'lowpass', -.4); burst(1900, 5, .25, .05, 'bandpass', -.4); }   // 門閂
+  if (G.xs === 1 && T > .6) { G.xs = 2; sfxCreak(2.7); }
+  const u = clamp((T - .6) / 2.7, 0, 1), e = u * u * (3 - 2 * u);
+  setDoor(1.32 * e + (u > 0 && u < 1 ? Math.sin(T * 23) * .006 : 0), clamp((T - .8) / 2.4, 0, 1));
+  G.ex = clamp((T - 3) / 1.3, 0, 1);
+  if (T > 4.4) endGame('win');
+}
 box(-1.2, -1.14, 0, 2.12, -28.18, -28.1, metalMat, false, 1); box(-1.2, -1.14, 0, 2.12, -27.1, -27.02, metalMat, false, 1);
 box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
 { const em = new THREE.MeshBasicMaterial(); em.color.setRGB(.15, 2.8, .75); const m = new THREE.Mesh(new THREE.BoxGeometry(.03, .13, .42), em); m.position.set(-1.165, 2.3, -27.6); scene.add(m);
@@ -809,7 +836,7 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
 function setOverlay(t, s) { overlay.classList.toggle('dead', t === 'SIGNAL LOST'); overlay.classList.toggle('win', t === 'ESCAPED'); overlay.classList.toggle('pause', t === 'PAUSED'); document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
 function endGame(kind) {
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
-  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : '有些東西，不去照牠就不會醒。') : ['光把牠請來。牠停下時，耳朵還醒著。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][TYPE] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? '地上那一灘，是有主人的。' : G.dL && G.dL.why === 'rush' ? '最後那一個，是跟著光來的。' : '有些東西，不去照牠就不會醒。') : ['光把牠請來。牠停下時，耳朵還醒著。', '牠沒看見你，卻聽完了你的路。', '最後一格亮著時，牠還在原地。'][TYPE] || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   if (kind !== 'dead') overlay.classList.remove('hide');             // 死亡：先定格一下才出字（見 frame）
 }
@@ -851,7 +878,7 @@ function poseDeath() {                                               // 把整�
   _ht.copy(camera.position).addScaledVector(_fw, .4); _ht.y -= .02;
   mon.position.x += (_ht.x - _hw.x) * e; mon.position.y += (_ht.y - _hw.y) * e; mon.position.z += (_ht.z - _hw.z) * e;
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; setDoor(0, 0); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
 
 // 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
 // 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
@@ -1027,15 +1054,15 @@ const LKS = [0, 1, 2].map(i => {
   return { grp, eyes, puddle, drip, on: false, x: 0, z: 0, state: 'wait', t: 0, lit: 0, dripT: 1, dy: -1, vy: 0, sx: 0, sz: 0 };
 });
 function setLurk(L, x, z) {
-  L.on = typeof x === 'number'; L.state = 'wait'; L.lit = 0; L.dripT = .6 + Math.random() * 1.5; L.dy = -1;
+  L.on = typeof x === 'number'; L.state = 'wait'; L.mover = false; L.tk = 0; L.why = null; L.lit = 0; L.dripT = .6 + Math.random() * 1.5; L.dy = -1;
   L.grp.visible = L.puddle.visible = L.on; L.drip.visible = false; for (const e of L.eyes) e.visible = false;
   if (L.on) { L.x = x; L.z = z; L.grp.position.set(x, H, z); L.grp.rotation.set(0, x * 7 + z * 3, 0); L.puddle.position.set(x, .012, z); L.puddle.rotation.z = z; }
 }
-function placeLurker(x, z) { setLurk(LKS[0], x, z); setLurk(LKS[1], null); setLurk(LKS[2], null); }      // 測試用：只放一隻
+function placeLurker(x, z, mv) { setLurk(LKS[0], x, z); LKS[0].mover = !!mv; setLurk(LKS[1], null); setLurk(LKS[2], null); }      // 測試用：只放一隻
 function resetLurker() {
   if (TYPE !== 3) { placeLurker(null); return; }
   const xs = [-.55, 0, .55], r = () => Math.random();
-  setLurk(LKS[0], xs[r() * 3 | 0], -6 - r() * 5); setLurk(LKS[1], xs[r() * 3 | 0], -12.5 - r() * 5); setLurk(LKS[2], xs[r() * 3 | 0], -19 - r() * 5.5);
+  setLurk(LKS[0], xs[r() * 3 | 0], -6 - r() * 5); setLurk(LKS[1], xs[r() * 3 | 0], -12.5 - r() * 5); setLurk(LKS[2], xs[r() * 3 | 0], -19 - r() * 5.5); LKS[2].mover = true;   // 最後一隻不一樣：開著燈靠近，牠會沿著天花板衝過來
 }
 function updateLurker(dt) {
   for (const L of LKS) {
@@ -1052,7 +1079,18 @@ function updateLurker(dt) {
         const cp = Math.cos(C.pitch); lit = (-Math.sin(C.yaw) * cp * dx + Math.sin(C.pitch) * dy - Math.cos(C.yaw) * cp * dz) / d3 > Math.cos(.17);
       }
       L.lit = lit ? L.lit + dt : Math.max(0, L.lit - dt * 2);
-      if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.why = d2 < .5 ? 'puddle' : 'lit'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
+      if (L.mover && L.state === 'wait' && flashOn && !(M.flk > 0) && d2 < 4.6 && d2 >= .5 && L.lit <= .2 && segClear(P.x, P.z, L.x, L.z, .03)) {
+        L.state = 'rush'; L.why = 'rush'; L.t = .35; L.drip.visible = false; for (const e of L.eyes) e.visible = true; burst(1400, 4, .45, .3, 'bandpass');
+      } else if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.why = d2 < .5 ? 'puddle' : 'lit'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
+    } else if (L.state === 'rush') {                                 // 先抖一下，然後沿天花板爬過來；燈一關牠就停在那裡
+      L.t -= dt; L.grp.rotation.z = Math.sin(tNow * 70) * .07;
+      if (!flashOn || !segClear(P.x, P.z, L.x, L.z, .03)) { L.state = 'wait'; L.lit = 0; L.grp.rotation.z = 0; for (const e of L.eyes) e.visible = false; }
+      else if (L.t <= 0) {
+        const st = Math.min(5.6 * dt, d2); L.x = clamp(L.x - dx / Math.max(d2, 1e-3) * st, -.9, .9); L.z -= dz / Math.max(d2, 1e-3) * st;
+        L.grp.position.set(L.x, H, L.z); L.grp.rotation.y += dt * 9;
+        if ((L.tk -= dt) <= 0) { L.tk = .06; burst(2600 + Math.random() * 900, 8, .22 * clamp(1 - d2 / 7, 0, 1), .03, 'bandpass'); }
+        if (d2 < .6) die(L);
+      }
     } else if (L.state === 'tell') {                                 // 睜眼、抖一下
       L.t -= dt; L.grp.rotation.z = Math.sin(L.t * 90) * .06; if (L.t <= 0) die(L);   // 掉下來（見 updateDeath）
     }
@@ -1061,9 +1099,10 @@ function updateLurker(dt) {
 function updateGame(dt, t) {
   if (playing && G.state === 'play') {
     updateMonster(dt); if (G.state === 'play') updateLurker(dt);
-    if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) endGame('win');
+    if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) startExit();
   }
   if (G.state === 'dying') updateDeath(dt);
+  if (G.state === 'exit') updateExit(dt);
   const pn = G.dk === 'mon' ? G.pn : 0;
   // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
   const chase = M.state === 'chase', ch = chase ? 1 : 0;
@@ -1082,7 +1121,7 @@ function updateGame(dt, t) {
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
-  U.uExposure.value = gain; U.uGrain.value = 1 + (gain - 1.15) * .62;
+  U.uExposure.value = gain * (1 + (G.ex || 0) * (G.ex || 0) * 9); U.uGrain.value = 1 + (gain - 1.15) * .62;
 }
 
 /* ─────────────────── 隨身攝影機手感 + 主迴圈 ─────────────────── */
@@ -1170,7 +1209,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
 TYPE = pickType(); applyType(); resetLurker();
-window.__dbg = { P, C, M, G, LKS, get LK() { return LKS[0]; }, get type() { return TYPE; }, setType(n) { FORCE = n; resetGame(); }, pickAt(sec) { return Math.floor(sec) % 4; }, setLurker: placeLurker, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+window.__dbg = { P, C, M, G, LKS, get LK() { return LKS[0]; }, get type() { return TYPE; }, setType(n) { FORCE = n; resetGame(); }, pickAt(sec) { return Math.floor(sec) % 4; }, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
