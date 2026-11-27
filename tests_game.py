@@ -4,7 +4,7 @@ URL="file://" + __import__("os").path.abspath(__import__("os").path.join(__impor
 S=sys.argv[1]
 RUN="""
 (cfg)=>{ const d=window.__dbg; d.reset(); for(const k in d.keys) d.keys[k]=false;
-  d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); d.start();
+  d.P.x=cfg.x; d.P.z=cfg.z; d.P.yaw=d.C.yaw=(cfg.yaw||0)*Math.PI/180; d.setFlash(cfg.flash); d.setLurker.apply(null, cfg.lurker||[null]); if(cfg.pitch!==undefined) d.P.pitch=d.C.pitch=cfg.pitch*Math.PI/180; d.start();
   for(const k of (cfg.keys||[])) d.keys[k]=true;
   let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null, tOff=null, mA=null, stillMove=-1, pounce=false, farSum=0, farN=0, nearMax=0, breath0=null, maxBreath=0, standLunge=0;
   const wps=cfg.wps||null; let wi=0, tc=null;
@@ -23,7 +23,7 @@ RUN="""
     if(breath0===null) breath0=d.breath; if(d.breath>maxBreath) maxBreath=d.breath;
     if(firstInvest===null && d.M.state!=='patrol') firstInvest=+t.toFixed(2);
   }
-  return {end:d.G.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
+  return {end:d.G.state, cause:d.G.cause||null, lk:d.LK.state, t:+t.toFixed(1), minD:+minD.toFixed(2), states:[...states], firstAlert:firstInvest, jumps, badJump, minJumpD:+minJumpD.toFixed(2), stillMove:+stillMove.toFixed(3), pounce, farAvg:+(farN?farSum/farN:0).toFixed(2), nearMax:+nearMax.toFixed(2), breath0:+(breath0||0).toFixed(2), maxBreath:+maxBreath.toFixed(2), P:[+d.P.x.toFixed(2),+d.P.z.toFixed(2)], M:[+d.M.x.toFixed(2),+d.M.z.toFixed(2)], wi};
 }"""
 T=[
  ("T1 關燈貼牆不動,牠走過去 → 存活", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["end"]=="play" and r["minD"]<1.2 and r["states"]==["patrol"]),
@@ -45,6 +45,11 @@ T=[
  ("T18 被發現後關燈 → 0.4 秒內定住,之後 3.6 秒完全不動", dict(x=0,z=-3,yaw=0,flash=True,offAfterChase=1.0,secs=25), lambda r: r["end"]=="play" and 0<=r["stillMove"]<0.02),
  ("T19 [負向] 牠定住時用走的靠近 → 撲上來抓到", dict(x=0,z=-3,yaw=0,flash=True,offAfterChase=3.0,walkAfterOff=0.5,secs=30), lambda r: r["end"]=="dead" and r["pounce"]),
  ("T20 呼吸聲:遠處聽不到、牠經過身邊時很清楚", dict(x=0.9,z=-12,flash=False,secs=45), lambda r: r["breath0"]<0.05 and r["maxBreath"]>0.4),
+ ("T21 天花板怪:關燈直直走、踩進地上那灘 → 牠掉下來", dict(x=0,z=-0.4,yaw=0,flash=False,keys=["KeyW"],lurker=[0,-6],secs=8), lambda r: r["end"]=="dead" and r["cause"]=="lurker" and r["P"][1]>-6.6),
+ ("T22 [負向] 同一隻,貼牆繞過那灘 → 牠不動", dict(x=-0.9,z=-0.4,yaw=0,flash=False,keys=["KeyW"],lurker=[0,-6],secs=5), lambda r: r["end"]=="play" and r["lk"]=="wait" and r["P"][1]<-7.5),
+ ("T23 天花板怪:抬頭用燈照到牠 → 牠掉下來", dict(x=0,z=-3,yaw=0,pitch=20,flash=True,lurker=[0,-6],secs=3), lambda r: r["end"]=="dead" and r["cause"]=="lurker" and r["t"]<1.5),
+ ("T24 [負向] 同位置開燈平視、不抬頭 → 牠不動", dict(x=0,z=-3,yaw=0,pitch=0,flash=True,lurker=[0,-6],secs=3), lambda r: r["end"]=="play" and r["lk"]=="wait"),
+ ("T25 [負向] 抬頭看牠但關著燈 → 牠不動", dict(x=0,z=-3,yaw=0,pitch=20,flash=False,lurker=[0,-6],secs=3), lambda r: r["end"]=="play" and r["lk"]=="wait"),
  ("T9 關燈躲房間柱子後不動 → 全程沒事", dict(x=4.9,z=-13.05,flash=False,secs=70), lambda r: r["end"]=="play" and r["states"]==["patrol"]),
 ]
 with sync_playwright() as p:
