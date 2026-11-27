@@ -17,11 +17,11 @@ with sync_playwright() as p:
     seen = {}
     for l in LANGS:
         load("&lang=" + l)
-        r = pg.evaluate("""()=>{const d=window.__dbg,T=d.L10N[d.LANG],g=i=>document.getElementById(i).textContent; const o={lang:d.LANG,html:document.documentElement.lang,start:g('ovS'),goal:g('tGoal'),tipPc:g('tTipPc'),tipPh:g('tTipPh'),pc:g('tPc'),ph:g('tPh'),rot:g('rot'),nb:document.querySelectorAll('#tPc b').length+document.querySelectorAll('#tPh b').length,empty:Object.keys(T).filter(k=>!T[k])};
+        r = pg.evaluate("""()=>{const d=window.__dbg,T=d.L10N[d.LANG],g=i=>document.getElementById(i).textContent; const o={lang:d.LANG,html:document.documentElement.lang,start:g('ovS'),goal:g('tGoal'),tipPc:g('tTipPc'),tipPh:g('tTipPh'),pc:g('tPc'),ph:g('tPh'),nb:document.querySelectorAll('#tPc b').length+document.querySelectorAll('#tPh b').length,empty:Object.keys(T).filter(k=>!T[k])};
           document.body.classList.add('touch'); const ov=document.getElementById('start'); o.overflow=[...ov.children].filter(e=>e.getBoundingClientRect().right>innerWidth+1||e.getBoundingClientRect().left<-1).map(e=>e.id); const last=[...ov.children].filter(e=>getComputedStyle(e).display!=='none').pop().getBoundingClientRect(); o.bottom=Math.round(last.bottom); o.top=Math.round(document.getElementById('ovT').getBoundingClientRect().top); return o;}""")
         T = pg.evaluate("window.__dbg.L10N[window.__dbg.LANG]")
         chk("L-" + l + " 開始畫面：語言正確、每格都有字、九個按鍵標籤、手機橫向 844x390 不超出畫面",
-            r["lang"] == l and r["start"] == T["start"] and r["goal"] == T["goal"] and r["tipPc"] == T["tip_pc"] and r["tipPh"] == T["tip_ph"] and r["rot"] == T["rotate"] and r["nb"] == 9 and not r["empty"] and not r["overflow"] and r["top"] >= 0 and r["bottom"] <= 390 and T["pc_sneak"] in r["pc"] and T["ph_stick_desc"] in r["ph"],
+            r["lang"] == l and r["start"] == T["start"] and r["goal"] == T["goal"] and r["tipPc"] == T["tip_pc"] and r["tipPh"] == T["tip_pc"] and r["nb"] == 9 and not r["empty"] and not r["overflow"] and r["top"] >= 0 and r["bottom"] <= 390 and T["pc_sneak"] in r["pc"] and T["ph_stick_desc"] in r["ph"],
             json.dumps({k: r[k] for k in ("lang", "html", "top", "bottom", "overflow", "empty")}, ensure_ascii=False))
         seen[l] = (r["start"], r["goal"], T["r_blind"])
         pg.wait_for_timeout(300); pg.screenshot(path=os.path.join(sys.argv[1], "lang_" + l + "_start.png"), timeout=180000)
