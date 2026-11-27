@@ -249,7 +249,7 @@ slab(0, floorMat, true); slab(H, ceilMat, false);
 // 走廊：x∈[-1.2,1.2]、z∈[1,-30]；右門 z∈[-9.6,-8.4]；左門 z∈[-19.6,-18.4]
 box(1.2, 1.4, 0, H, -8.4, 1.2, wallMat); box(1.2, 1.4, 0, H, -16.2, -9.6, wallMat); box(1.2, 1.4, 0, H, -30.2, -17.4, wallMat);
 box(1.2, 1.4, 2.1, H, -9.6, -8.4, wallMat); box(1.2, 1.4, 2.1, H, -17.4, -16.2, wallMat);
-box(-1.4, -1.2, 0, H, -18.4, 1.2, wallMat); box(-1.4, -1.2, 0, H, -30.2, -19.6, wallMat); box(-1.4, -1.2, 2.1, H, -19.6, -18.4, wallMat);
+box(-1.4, -1.2, 0, H, -18.4, 1.2, wallMat); box(-1.4, -1.2, 0, H, -27.1, -19.6, wallMat); box(-1.4, -1.2, 0, H, -30.2, -28.1, wallMat); box(-1.4, -1.2, 2.05, H, -28.1, -27.1, wallMat); const doorCol = [-1.4, -1.2, -28.1, -27.1]; colliders.push(doorCol);   // 出口那扇門後面是真的有開口（樓梯間） box(-1.4, -1.2, 2.1, H, -19.6, -18.4, wallMat);
 box(-1.4, 1.4, 0, H, -30.2, -30, wallMat); box(-1.4, 1.4, 0, H, 1, 1.2, wallMat);
 // 右房間 x∈[1.4,5.4] z∈[-18,-6]，兩個門（z=-9、z=-16.8）→ 可繞過走廊中段
 box(1.4, 5.6, 0, H, -6, -5.8, wallMat); box(1.4, 5.6, 0, H, -18.2, -18, wallMat); box(5.4, 5.6, 0, H, -18.2, -5.8, wallMat);
@@ -700,10 +700,13 @@ const sfxWin = () => {};                                          // 逃出去�
 const EXIT = { x: -0.85, z: -27.6 };
 const doorPivot = new THREE.Group(); doorPivot.position.set(-1.205, 0, -28.1); scene.add(doorPivot);
 doorPivot.attach(box(-1.24, -1.17, 0, 2.05, -28.1, -27.1, metalMat, false, 1));                 // 門板：鉸鏈在遠的那一側，往走廊這邊開
-const portalMat = new THREE.MeshBasicMaterial({ color: 0x000000 }), portal = new THREE.Mesh(new THREE.PlaneGeometry(1, 2.05), portalMat);
-portal.position.set(-1.166, 1.025, -27.6); portal.rotation.y = Math.PI / 2; portal.visible = false; scene.add(portal);   // 門後面：外頭的光
-const outLight = new THREE.PointLight(0xbcd6ff, 0, 7, 2); outLight.position.set(-1.0, 1.3, -27.6); scene.add(outLight);
-function setDoor(a, k) { doorPivot.rotation.y = a; portal.visible = a > .01; portalMat.color.setRGB(.5 * k, .68 * k, .95 * k); outLight.intensity = 7 * k; }
+// 門後面：一段往上的樓梯間，牆面斑駁，上面轉角有一盞快壞的燈
+for (let i = 0; i < 8; i++) box(-1.96 - .26 * i, -1.7 - .26 * i, 0, .18 * (i + 1), -28.1, -27.1, floorMat, false, 1.3);
+box(-4.4, -3.78, 0, 1.44, -28.1, -27.1, floorMat, false, 1.3);
+box(-4.6, -4.4, 0, H, -28.3, -26.9, wallMat, false); box(-4.6, -1.4, 0, H, -28.3, -28.1, wallMat, false); box(-4.6, -1.4, 0, H, -27.1, -26.9, wallMat, false);
+{ const r = box(-3.9, -1.75, 0, .035, -27.16, -27.125, metalMat, false, 1); r.rotation.z = -Math.atan2(.18, .26); r.position.set(-2.8, 1.62, -27.14); }   // 扶手
+const outLight = new THREE.PointLight(0xb9d2c4, 0, 6.5, 2); outLight.position.set(-3.9, 2.45, -27.6); scene.add(outLight);
+function setDoor(a, k) { doorPivot.rotation.y = a; outLight.intensity = 3.2 * k * (.8 + .2 * Math.sin(tNow * 37) * Math.sin(tNow * 5.3)); }
 function sfxCreak(dur) {                                            // 生鏽鉸鏈：很低的鋸齒波一卡一卡地滑，經過幾個尖銳的共振峰
   if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; g.gain.setValueAtTime(0, t);
   let x = t, f = 55; while (x < t + dur) { const u = (x - t) / dur; f = clamp(f + (Math.random() - .42) * 34, 42 + 50 * u, 120 + 90 * u); o.frequency.linearRampToValueAtTime(f, x); g.gain.linearRampToValueAtTime(Math.random() < .18 ? .03 : .55 + Math.random() * .45, x); x += .04 + Math.random() * .15; }
@@ -713,17 +716,20 @@ function sfxCreak(dur) {                                            // 生鏽鉸
   o.start(t); o.stop(t + dur + .2);
 }
 // 走到門口：不直接結束。退半步、門慢慢被推開（嘰——）、外頭的光照進來、走進去
-function startExit() { if (G.state !== 'play') return; G.state = 'exit'; G.xT = 0; G.xs = 0; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false; P.vx = P.vz = 0; }
+function startExit() { if (G.state !== 'play') return; G.state = 'exit'; { const i = colliders.indexOf(doorCol); if (i >= 0) colliders.splice(i, 1); } G.xT = 0; G.xs = 0; G.xst = 0; G.cy = 0; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false; P.vx = P.vz = 0; }
 function updateExit(dt) {
   G.xT += dt; const T = G.xT, k = 1 - Math.exp(-dt * 3.2);
-  if (T < 2.9) { P.x += (.6 - P.x) * k; P.z += (-26.35 - P.z) * k; } else { const k2 = 1 - Math.exp(-dt * 2.2); P.x += (-1.05 - P.x) * k2; P.z += (-27.6 - P.z) * k2; }
-  lookAt(-1.2, 1.25, -27.6, dt * .4);
+  if (T < 3.1) { P.x += (.6 - P.x) * k; P.z += (-26.35 - P.z) * k; lookAt(-1.2, 1.25, -27.6, dt * .4); }
+  else if (T < 4.3) { const k2 = 1 - Math.exp(-dt * 3); P.x += (-.8 - P.x) * k2; P.z += (-27.6 - P.z) * k2; lookAt(-4.4, 1.9, -27.6, dt * .35); }   // 走到門口
+  else { P.x = Math.max(-3.4, P.x - 1.05 * dt); P.z += (-27.6 - P.z) * k; lookAt(-4.4, EYE + G.cy + .35, -27.6, dt * .4);                       // 一階一階往上
+    if ((G.xst = (G.xst || 0) - dt) <= 0) { G.xst = .42; sfxStep(false); } }
+  const cy = Math.max(0, -1.62 - P.x) * (.18 / .26); G.cy += (cy - G.cy) * (1 - Math.exp(-dt * 9));
   if (G.xs === 0 && T > .35) { G.xs = 1; burst(160, 2, .7, .12, 'lowpass', -.4); burst(1900, 5, .25, .05, 'bandpass', -.4); }   // 門閂
   if (G.xs === 1 && T > .6) { G.xs = 2; sfxCreak(2.7); }
   const u = clamp((T - .6) / 2.7, 0, 1), e = u * u * (3 - 2 * u);
   setDoor(1.32 * e + (u > 0 && u < 1 ? Math.sin(T * 23) * .006 : 0), clamp((T - .8) / 2.4, 0, 1));
-  G.ex = clamp((T - 3) / 1.3, 0, 1);
-  if (T > 4.4) endGame('win');
+  G.ex = clamp((T - 5.6) / 1.3, 0, 1);
+  if (T > 7) endGame('win');
 }
 box(-1.2, -1.14, 0, 2.12, -28.18, -28.1, metalMat, false, 1); box(-1.2, -1.14, 0, 2.12, -27.1, -27.02, metalMat, false, 1);
 box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
@@ -878,7 +884,7 @@ function poseDeath() {                                               // 把整�
   _ht.copy(camera.position).addScaledVector(_fw, .4); _ht.y -= .02;
   mon.position.x += (_ht.x - _hw.x) * e; mon.position.y += (_ht.y - _hw.y) * e; mon.position.z += (_ht.z - _hw.z) * e;
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; setDoor(0, 0); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.ex = 0; G.cy = 0; setDoor(0, 0); if (!colliders.includes(doorCol)) colliders.push(doorCol); G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
 
 // 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
 // 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
@@ -1121,7 +1127,7 @@ function updateGame(dt, t) {
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
-  U.uExposure.value = gain * (1 + (G.ex || 0) * (G.ex || 0) * 9); U.uGrain.value = 1 + (gain - 1.15) * .62;
+  U.uExposure.value = gain * Math.pow(1 - (G.ex || 0), 2);            // 逃出去：走上樓梯後畫面暗掉 U.uGrain.value = 1 + (gain - 1.15) * .62;
 }
 
 /* ─────────────────── 隨身攝影機手感 + 主迴圈 ─────────────────── */
@@ -1166,7 +1172,7 @@ function update(dt) {
   C.roll += (lean - C.roll) * (1 - Math.exp(-dt * 6));
 
   const crx = Math.cos(C.yaw), crz = -Math.sin(C.yaw);
-  camera.position.set(P.x + crx * bobX, EYE + bobY + br * .006, P.z + crz * bobX);
+  camera.position.set(P.x + crx * bobX, EYE + (G.cy || 0) + bobY + br * .006, P.z + crz * bobX);
   camera.rotation.set(C.pitch + bobPitch + jp + Math.sin(t * 1.5 + .9) * .004, C.yaw + bobYaw + jy, C.roll + bobRoll + jr);
   updateLights(dt, t);
   updateGame(dt, t);
