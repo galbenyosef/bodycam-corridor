@@ -604,7 +604,30 @@ function initAudio() {
     noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     for (const [f, g] of [[46, .05], [49.5, .045], [92.3, .012]]) { const o = AC.createOscillator(); o.frequency.value = f; const gn = AC.createGain(); gn.gain.value = g; o.connect(gn); gn.connect(master); o.start(); }
     { const n = AC.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170; const g = AC.createGain(); g.gain.value = .13; n.connect(lp); lp.connect(g); g.connect(master); n.start(); }
+    // 牠的呼吸：雜訊過帶通濾波器當氣流，吐氣時加上喉嚨的顫動和低吼
+    { const n = AC.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 500; bp.Q.value = 1.4;
+      const am = AC.createGain(); am.gain.value = .6; const lfo = AC.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 27; const ld = AC.createGain(); ld.gain.value = 0; lfo.connect(ld); ld.connect(am.gain); lfo.start();
+      const g = AC.createGain(); g.gain.value = 0; const pan = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain();
+      const gr = AC.createOscillator(); gr.type = 'sawtooth'; gr.frequency.value = 52; const grl = AC.createBiquadFilter(); grl.type = 'lowpass'; grl.frequency.value = 260; const grg = AC.createGain(); grg.gain.value = 0;
+      n.connect(bp); bp.connect(am); am.connect(g); g.connect(pan); gr.connect(grl); grl.connect(grg); grg.connect(am); pan.connect(master); n.start(); gr.start();
+      BR.n = { bp, ld, g, grg, gr, pan }; }
   } catch (e) { AC = null; }
+}
+// 呼吸聲：越近越大聲，牠不動的時候最清楚；吸氣尖細、吐氣低沉帶顫動，節奏不規則
+const BR = { ph: 0, per: 2.6, lvl: 0, n: null };
+function updateBreath(dt) {
+  const dx = M.x - P.x, dz = M.z - P.z, d = Math.hypot(dx, dz), quiet = M.v < .15;
+  const lvl = G.state === 'play' && playing ? Math.pow(clamp(1 - d / (quiet ? 8 : 6), 0, 1), 1.5) * (quiet ? 1 : .6) : 0;
+  BR.lvl += (lvl - BR.lvl) * (1 - Math.exp(-dt * 6));
+  BR.ph += dt / BR.per; if (BR.ph >= 1) { BR.ph -= 1; BR.per = (M.lunge && M.state === 'chase' ? .75 : 2.3) * (.8 + .5 * Math.random()); }
+  if (!AC || !BR.n) return;
+  const p = BR.ph, tn = AC.currentTime, inh = p < .34 ? Math.sin(p / .34 * Math.PI) : 0, exh = p > .42 && p < .92 ? Math.sin((p - .42) / .5 * Math.PI) : 0;
+  const set = (prm, v) => prm.setTargetAtTime(v, tn, .03);
+  set(BR.n.g.gain, (inh * .5 + exh * .9) * BR.lvl * .55);
+  set(BR.n.bp.frequency, inh > 0 ? 950 + 700 * p / .34 : 430 - 190 * (p - .42) / .5);
+  set(BR.n.ld.gain, exh * .38); set(BR.n.grg.gain, exh * .22); set(BR.n.gr.frequency, 58 - 14 * exh);
+  if (BR.n.pan.pan) set(BR.n.pan.pan, clamp((dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw)) / Math.max(d, .5), -1, 1) * .8);
 }
 function burst(freq, q, gain, dur, type = 'bandpass', pan = 0) {
   if (!AC) return; const t = AC.currentTime, s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = .6 + Math.random() * .8;
@@ -652,7 +675,7 @@ box(-1.2, -1.14, 2.05, 2.12, -28.18, -27.02, metalMat, false, 1);
 const G = { state: 'title' }, MR = 0.34, CATCH = 0.62;
 let mrnd = mulberry32(99), glitch = 0, gain = 1.15;
 const M = {};
-function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0 }); }
+function resetMonster() { mrnd = mulberry32(99); Object.assign(M, { x: 0, z: -20, yaw: 0, state: 'patrol', dir: -1, wait: 0, tx: 0, tz: 0, isp: 1.2, path: [], repath: 0, alert: 0, phase: 0, v: 0, age: 0, lost: 0, flk: 0, fcd: 2, crawl: 0, ht: 0, lunge: false, still: false, byLight: false }); }
 resetMonster();
 const mon = new THREE.Group(), monParts = {};
 {
@@ -739,7 +762,7 @@ function endGame(kind) {
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   overlay.classList.remove('hide');
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; resetMonster(); }
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; resetMonster(); }
 
 function updateMonster(dt) {
   M.age += dt; if (M.flk > 0) M.flk -= dt;
@@ -752,26 +775,34 @@ function updateMonster(dt) {
     lit = dot > Math.cos(.5) || d < 1.2;
   }
   // 失去線索（燈關了、也沒聲音）：停在原地張望，然後往遠離玩家的方向繼續巡邏
-  const giveUp = () => { M.state = 'invest'; M.tx = M.x; M.tz = M.z; M.isp = 0; M.wait = 2.5; M.age = 0; M.lost = 0; M.path = []; M.dir = P.z > M.z ? -1 : 1; };
-  if (lit) { if (M.state !== 'chase') { M.state = 'chase'; M.alert = .6; } M.tx = P.x; M.tz = P.z; M.lost = 0; }
-  else if (M.state === 'chase') { if ((flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; M.lost = 0; } else if (!flashOn && (M.lost += dt) > .7) giveUp(); }
+  const giveUp = () => { M.state = 'invest'; M.tx = M.x; M.tz = M.z; M.isp = 0; M.wait = 6; M.age = 0; M.lost = 0; M.path = []; M.dir = P.z > M.z ? -1 : 1; M.still = true; };
+  if (lit) { if (M.state !== 'chase') { M.state = 'chase'; M.alert = .6; } M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; }
+  else if (M.state === 'chase') { if ((flashOn && los && d < 16) || d < noiseR) { M.tx = P.x; M.tz = P.z; M.lost = 0; } else if (!flashOn && (M.lost += dt) > .15) giveUp(); }   // 關燈：幾乎立刻定住
   else {
     let sp = 0;
-    if (noiseR && d < noiseR) sp = speed > 2.6 ? 2.4 : 2.1;
+    if (noiseR && d < noiseR) {
+      // 牠不動的時候在牠旁邊弄出聲音：直接撲過來（不是慢慢走來查看）
+      if (M.v < .15 && d < 3.5) { M.state = 'chase'; M.lunge = true; M.alert = 0; M.tx = P.x; M.tz = P.z; M.lost = 0; M.still = false; M.fcd = 3; }
+      else sp = speed > 2.6 ? 2.4 : 2.1;
+    }
     else if (flashOn && ((los && d < 16) || d < 5)) sp = 1.1;          // 燈開著但沒照到：慢慢靠過來
-    if (sp) { M.state = 'invest'; M.tx = P.x; M.tz = P.z; M.isp = sp; M.wait = 2.6; M.age = 0; M.lost = 0; }
-    else if (M.state === 'invest' && M.isp > 0 && !flashOn && (M.lost += dt) > 1.2) giveUp();
+    if (M.state === 'chase') { /* 剛撲出來 */ }
+    else if (sp) { M.state = 'invest'; M.tx = P.x; M.tz = P.z; M.isp = sp; M.wait = 2.6; M.age = 0; M.lost = 0; M.still = false; M.byLight = sp === 1.1; }
+    else if (M.state === 'invest' && M.isp > 0 && !flashOn && (M.lost += dt) > (M.byLight ? .15 : 1.2)) giveUp();
   }
   let gx, gz, sp;
   if (M.state === 'patrol') { gx = 0; gz = M.dir < 0 ? -25 : -8; sp = .85; if (M.wait > 0) { M.wait -= dt; sp = 0; } }
   else if (M.state === 'invest') { gx = M.tx; gz = M.tz; sp = M.isp; }
-  else { gx = M.tx; gz = M.tz; sp = 3.4; if (M.alert > 0) { M.alert -= dt; sp = 0; if (M.alert <= 0) M.fcd = 0; } }
+  else {                                                             // 追：遠的時候慢慢逼近，進到 4.2 公尺內才趴下猛撲
+    gx = M.tx; gz = M.tz; sp = M.lunge ? 4.6 : 1.5;
+    if (M.alert > 0) { M.alert -= dt; sp = 0; if (M.alert <= 0) M.fcd = 0; } else if (!M.lunge && d < 4.2) M.lunge = true;
+  }
   if (Math.hypot(gx - M.x, gz - M.z) < .45) {
     if (M.state === 'patrol') { if (sp > 0) { M.dir = -M.dir; M.wait = 1 + mrnd() * 2.5; } }
-    else if (M.state === 'invest') { M.wait -= dt; if (M.wait <= 0) { M.state = 'patrol'; M.wait = .6; M.path = []; } }
-    else if (M.alert <= 0) { M.state = 'invest'; M.wait = 3; M.isp = 1.5; M.age = 0; }
+    else if (M.state === 'invest') { M.wait -= dt; if (M.wait <= 0) { M.state = 'patrol'; M.wait = .6; M.path = []; M.lunge = M.still = false; } }
+    else if (M.alert <= 0) { M.state = 'invest'; M.wait = 3; M.isp = 1.5; M.age = 0; M.lunge = false; M.byLight = false; }
     sp = 0;
-  } else if (M.state === 'invest' && M.age > 14) { M.state = 'patrol'; M.wait = .6; M.path = []; }
+  } else if (M.state === 'invest' && M.age > 14) { M.state = 'patrol'; M.wait = .6; M.path = []; M.lunge = M.still = false; }
   if (sp > 0) {
     M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
     const move = (dist) => {
@@ -780,7 +811,7 @@ function updateMonster(dt) {
       M.x += wx / wl * st; M.z += wz / wl * st; collide(M, MR); return [wx, wz];
     };
     // 拖著一條腿的步伐：一步猛地往前、一步幾乎停住（平均速度不變）；衝刺時不套用
-    const [wx, wz] = move(sp * dt * (M.state === 'chase' ? 1 : 1 + .75 * Math.sin(M.phase)));
+    const [wx, wz] = move(sp * dt * (M.lunge ? 1 : 1 + .75 * Math.sin(M.phase)));
     let dy = Math.atan2(-wx, -wz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -7 * dt, 7 * dt);
     // 手電筒被牠干擾：燈照得到牠的時候會閃黑一瞬間，亮回來牠已經更近（不會跳進 2.6 公尺內）
     M.fcd -= dt;
@@ -844,7 +875,7 @@ function animMonster(dt, t, cr, chase, hsh) {
   const th = mix(-.2, -1.05, cr), hip = mix(.84, .6, cr) - .03 * Math.max(lL, lR), shift = (lL - lR) * .03;
   mon.position.set(M.x, 0, M.z); mon.rotation.y = M.yaw;
   const body = monParts.body;
-  body.rotation.set(th + Math.sin(t * 1.4) * .015, (aL - aR) * .16 * cr, (lR - lL) * .07 * (1 - cr) + Math.sin(t * .9) * .02 + (hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0));
+  body.rotation.set(th + Math.sin(t * 1.4) * .015, (aL - aR) * .16 * cr, (lR - lL) * .07 * (1 - cr) + Math.sin(t * .9) * .02 + (!M.still && hsh(Math.floor(t * 3.1) + .5) > .9 ? .13 : 0));
   body.position.set(shift, hip - .88 * Math.cos(th), -.88 * Math.sin(th)); body.updateMatrix();
   // 3) 腿
   for (const l of [LIMB[0], LIMB[1]]) {
@@ -872,17 +903,17 @@ function updateGame(dt, t) {
   }
   // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
   const chase = M.state === 'chase', ch = chase ? 1 : 0;
-  const cr = M.crawl += ((chase && M.alert <= 0 ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
+  const cr = M.crawl += ((M.lunge && M.alert <= 0 ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
   const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
-  animMonster(dt, t, cr, chase, hsh);
-  const hn = Math.floor(t * 1.8), htT = chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
+  animMonster(dt, t, cr, chase, hsh); updateBreath(dt);
+  const hn = Math.floor(t * 1.8), htT = M.still ? M.ht : chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
   M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
   monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = mix(.15, .95, cr);
-  monParts.head.rotation.y = M.state === 'invest' && M.v < .1 ? Math.sin(t * 1.7) * .9 : 0;
-  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
+  monParts.head.rotation.y = M.state === 'invest' && M.v < .1 && !M.still ? Math.sin(t * 1.7) * .9 : 0;
+  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
   // 畫面干擾：牠越近越嚴重
   const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
-  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(ch * .55, clamp(1 - d / 4.5, 0, 1) * .7) : 0;
+  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
@@ -970,7 +1001,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
 window.__dbg = { P, C, M, G, LIMB, mon, monParts, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
-  start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; } };
+  start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
 </html>
