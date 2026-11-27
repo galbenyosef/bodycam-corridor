@@ -8,7 +8,7 @@ RUN="""
   for(const k of (cfg.keys||[])) d.keys[k]=true;
   let minD=1e9, states=new Set(), t=0, firstInvest=null, mAt3=null, jumps=0, badJump=0, minJumpD=1e9, pm=null, tOff=null, mA=null, stillMove=-1, pounce=false, farSum=0, farN=0, nearMax=0, breath0=null, maxBreath=0, standLunge=0;
   const wps=cfg.wps||null; let wi=0, tc=null;
-  while(t<cfg.secs && d.G.state==='play'){
+  while(t<cfg.secs && (d.G.state==='play'||d.G.state==='dying')){
     if(wps){ const w=wps[wi]; const ex=w[0]-d.P.x, ez=w[1]-d.P.z, dist=Math.hypot(ex,ez);
       if(dist<0.25){ d.keys.KeyW=false; const hold = w[2]==='waitpass' && !(d.M.z > d.P.z+5); if(!hold && wi<wps.length-1) wi++; }
       else { d.P.yaw=Math.atan2(-ex,-ez); d.keys.KeyW=true; } }

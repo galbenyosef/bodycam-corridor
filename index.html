@@ -27,6 +27,8 @@
     flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;
     font-family:ui-monospace,Menlo,Consolas,"Courier New","Noto Sans TC",monospace;padding:20px}
   #start.hide{display:none}
+  #start.dead{background:rgba(0,0,0,.3);justify-content:flex-end;padding-bottom:9vh}
+  #start.dead p{display:none}
   #start h1{font-size:clamp(22px,5vw,44px);letter-spacing:.3em;margin:0 0 .2em;font-weight:700}
   #start h2{font-size:clamp(15px,2.6vw,22px);margin:0 0 1.4em;font-weight:400;color:#ff4a4a;
     animation:blink 1.4s steps(1) infinite}
@@ -429,7 +431,7 @@ function updateLights(dt, t) {
   const b = .5 + .5 * Math.sin(t * .85), rv = .12 + .88 * b * b;
   redLight.intensity = 7 * rv; redMat.color.setRGB(6 * rv + .15, .12 * rv, .05 * rv);
   // 手電筒：手持微晃
-  flash.intensity = flashOn && !(M.flk > 0) ? FLASH_I * (.985 + .015 * Math.sin(t * 43)) : 0;
+  flash.intensity = G.dk ? FLASH_I * (G.dk === 'mon' ? .55 : .3) : flashOn && !(M.flk > 0) ? FLASH_I * (.985 + .015 * Math.sin(t * 43)) : 0;
   flash.target.position.x = .02 + Math.sin(t * 1.3) * .012 + Math.sin(t * 3.1) * .006;
   flash.target.position.y = -.04 + Math.sin(t * 1.7 + 1) * .01;
 }
@@ -437,13 +439,13 @@ function updateLights(dt, t) {
 /* ───────────── 鏡頭後製：魚眼 / 色差 / 雜訊 / 暗角 / ACES ───────────── */
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true, samples: isTouch ? 2 : 4,
   minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-const U = { tDiffuse: { value: rt.texture }, uAspect: { value: 1 }, uK: { value: .5 }, uTan: { value: .7 }, uExposure: { value: 1.15 }, uGrain: { value: 1 }, uGlitch: { value: 0 }, uSeed: { value: new THREE.Vector2() } };
+const U = { tDiffuse: { value: rt.texture }, uAspect: { value: 1 }, uK: { value: .5 }, uTan: { value: .7 }, uExposure: { value: 1.15 }, uGrain: { value: 1 }, uGlitch: { value: 0 }, uMono: { value: 0 }, uSeed: { value: new THREE.Vector2() } };
 const postMat = new THREE.ShaderMaterial({
   uniforms: U, depthTest: false, depthWrite: false,
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
   fragmentShader: `
     precision highp float;
-    uniform sampler2D tDiffuse; uniform float uAspect,uK,uTan,uExposure,uGrain,uGlitch; uniform vec2 uSeed; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAspect,uK,uTan,uExposure,uGrain,uGlitch,uMono; uniform vec2 uSeed; varying vec2 vUv;
     // 等距魚眼 → 透視來源：輸出半徑 r 對應視角 θ=r·k，來源半徑 = tan θ
     vec2 srcUV(vec2 q,float s){
       float r=length(q); float th=min(r*uK*s,1.5);
@@ -472,6 +474,7 @@ const postMat = new THREE.ShaderMaterial({
       float sh=1.-smoothstep(0.,.3,l);
       col=col*mix(vec3(1.),vec3(.8,.95,1.25),sh)+vec3(0.,.002,.009)*sh;   // 暗部偏冷藍
       col=pow(col,vec3(1./2.2));
+      { float g=dot(col,vec3(.3,.59,.11)); col=mix(col,vec3(clamp((g-.06)*1.35,0.,1.)),uMono); }   // 死亡定格：黑白、對比拉高
       vec2 fc=gl_FragCoord.xy;                               // ISO 800 雜訊：每幀變、暗部更明顯
       float n=hash(fc+uSeed)-.5;
       vec3 cn=vec3(hash(fc+uSeed.yx+17.),hash(fc-uSeed+41.),hash(fc+uSeed*1.7+93.))-.5;
@@ -494,7 +497,7 @@ function resize() {
   camera.aspect = a; camera.fov = 2 * Math.atan(T) * 180 / Math.PI; camera.updateProjectionMatrix();
   U.uAspect.value = a; U.uK.value = k; U.uTan.value = T;
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', () => { resize(); G.redraw = true; }); resize();
 
 /* ───────────────────────── 輸入 ───────────────────────── */
 const P = { x: 0, z: -0.4, yaw: 0, pitch: 0, vx: 0, vz: 0 }, C = { yaw: 0, pitch: 0, roll: 0 };
@@ -509,6 +512,7 @@ addEventListener('touchstart', enableTouch, { passive: true, capture: true });
 const toggleFlash = () => { flashOn = !flashOn; sfxClick(); };
 
 overlay.addEventListener('click', () => {
+  if (G.state === 'dying') return;
   if (G.state === 'dead' || G.state === 'win' || G.state === 'title') resetGame();
   G.state = 'play'; initAudio();
   playing = true; overlay.classList.add('hide');
@@ -516,6 +520,7 @@ overlay.addEventListener('click', () => {
 });
 document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === canvas;
+  if (was && !locked && G.state === 'dying') return;
   if (was && !locked) { playing = false; if (G.state === 'play') setOverlay('PAUSED', '● 點一下繼續'); overlay.classList.remove('hide'); for (const k in keys) keys[k] = false; }
 });
 addEventListener('mousemove', e => {
@@ -781,17 +786,56 @@ const lurk = new THREE.Group(), monEyes = [], monSockets = []; let monSkin = nul
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .5, e = mk(eg, Math.cos(a) * .085, .02 + .04 * Math.sin(i * 1.9), Math.sin(a) * .085, lh, em, false); e.visible = false; e.userData.eye = true; }   // 被照到才睜開的眼睛
     lurk.visible = false; scene.add(lurk);
   }
-  monSkin = mm; mon.scale.setScalar(1.1);
+  monSkin = mm; mon.scale.setScalar(1.1); mon.rotation.order = 'YXZ';
   scene.add(mon);
 }
 function setOverlay(t, s) { document.getElementById('ovT').textContent = t; document.getElementById('ovS').textContent = s; }
 function endGame(kind) {
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
-  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你被抓到了 — 點一下重來'); sfxDeath(); } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
+  if (kind === 'dead') { setOverlay('SIGNAL LOST', '● 你已經死亡 — 點一下重來'); sfxDeath(); G.ovT = 1.1; G.redraw = true; U.uMono.value = 1; } else { setOverlay('ESCAPED', '● 你逃出來了 — 點一下再玩一次'); sfxWin(); }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-  overlay.classList.remove('hide');
+  overlay.classList.toggle('dead', kind === 'dead');
+  if (kind !== 'dead') overlay.classList.remove('hide');             // 死亡：先定格一下才出字（見 frame）
 }
-function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
+// 被抓到的那一瞬間：不直接結束，先演完「撲到臉上」再定格
+function die(L) {
+  if (G.state !== 'play') return;
+  G.state = 'dying'; G.dk = L ? 'lurker' : 'mon'; G.dL = L || null; G.dT = 0; G.pn = 0; M.flk = 0;
+  for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false; P.vx = P.vz = 0;
+  if (L) { L.state = 'drop'; L.sx = L.x; L.sz = L.z; G.cause = 'lurker'; }
+  burst(L ? 900 : 620, 3, .5, .42, 'bandpass'); burst(2600, 6, .3, .3, 'bandpass');     // 牠的嘶叫
+}
+const _hw = new THREE.Vector3(), _ht = new THREE.Vector3(), _fw = new THREE.Vector3();
+function lookAt(tx, ty, tz, dt) {                                    // 鏡頭被扯向牠
+  const dx = tx - P.x, dz = tz - P.z, k = 1 - Math.exp(-dt * 16);
+  let dy = Math.atan2(-dx, -dz) - P.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  P.yaw += dy * k; P.pitch += (clamp(Math.atan2(ty - EYE, Math.hypot(dx, dz)), -1.25, 1.25) - P.pitch) * k;
+  C.yaw += (P.yaw - C.yaw) * k; C.pitch += (P.pitch - C.pitch) * k;
+}
+function updateDeath(dt) {
+  G.dT += dt; const u = clamp((G.dT - (G.dk === 'mon' ? .12 : .04)) / .3, 0, 1); G.pn = u * u;
+  if (G.dk === 'mon') {
+    const dx = P.x - M.x, dz = P.z - M.z; let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -14 * dt, 14 * dt);
+    M.still = false; M.v += (0 - M.v) * (1 - Math.exp(-dt * 8)); lookAt(M.x, EYE - .08, M.z, dt);
+  } else {
+    const g = G.dL.grp.position; lookAt(g.x, g.y, g.z, dt);
+  }
+  if (u >= 1) { if (G.dL) G.dL.state = 'done'; endGame('dead'); }
+}
+function poseDeath() {                                               // 把整隻怪物搬到「頭剛好貼到鏡頭前」的位置
+  if (G.dk === 'lurker') {                                           // 天花板那隻：掉到鏡頭正前方，嘴朝著鏡頭
+    const L = G.dL, e = G.pn; camera.getWorldDirection(_fw); _ht.copy(camera.position).addScaledVector(_fw, 1.15);   // 頭垂在身體下方 0.68，所以身體要放遠一點
+    L.grp.position.set(mix(L.sx, _ht.x, e), mix(H, _ht.y, e), mix(L.sz, _ht.z, e));
+    _qc.setFromUnitVectors(DOWN, _hw.copy(_fw).negate()); L.grp.quaternion.slerp(_qc, e);
+    return;
+  }
+  if (G.dk !== 'mon') { mon.rotation.x = 0; return; }
+  const e = G.pn; mon.rotation.x = -.22 * e; mon.updateMatrixWorld(true);
+  monParts.head.getWorldPosition(_hw); camera.getWorldDirection(_fw);
+  _ht.copy(camera.position).addScaledVector(_fw, .4); _ht.y -= .02;
+  mon.position.x += (_ht.x - _hw.x) * e; mon.position.y += (_ht.y - _hw.y) * e; mon.position.z += (_ht.z - _hw.z) * e;
+}
+function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C.yaw = C.pitch = C.roll = 0; flashOn = true; glitch = 0; BR.lvl = 0; G.cause = null; G.dk = null; G.dL = null; G.pn = 0; G.ovT = 0; U.uMono.value = 0; TYPE = pickType(); resetMonster(); applyType(); resetLurker(); }
 
 // 這一局是哪一種怪物：0 爬行者（怕被光照到就追）、1 盲眼的（只靠聽）、2 怕光的（被照著才不敢動）、3 天花板上的（三隻）
 // 用「進場那一刻的秒數 ÷ 4 的餘數」決定；網址加 ?m=0~3 可以指定
@@ -829,7 +873,7 @@ function updateMonster(dt) {
     const sp = lit ? 0 : d < 3 ? 4.6 : 1.9;
     if (sp > 0) { monStep(P.x, P.z, sp * dt, dt); M.phase += sp / .7 * Math.PI * dt; }
     M.v += (sp - M.v) * (1 - Math.exp(-dt * 8));
-    if (Math.hypot(P.x - M.x, P.z - M.z) < CATCH) endGame('dead');
+    if (Math.hypot(P.x - M.x, P.z - M.z) < CATCH) die();
     return;
   }
   // 失去線索（燈關了、也沒聲音）：停在原地張望，然後往遠離玩家的方向繼續巡邏
@@ -881,7 +925,7 @@ function updateMonster(dt) {
   } else if (M.state === 'chase') { let dy = Math.atan2(-dx, -dz) - M.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); M.yaw += clamp(dy, -9 * dt, 9 * dt); }
   M.v += (sp - M.v) * (1 - Math.exp(-dt * 8));
   dx = P.x - M.x; dz = P.z - M.z; d = Math.hypot(dx, dz);
-  if (d < CATCH) endGame('dead');
+  if (d < CATCH) die();
 }
 // ── 怪物骨架動畫 ──
 // 做法：手腳各有一個「踩在世界上的落點」。身體往前走、落點留在原地；離太遠了才抬起來跨一步。
@@ -907,7 +951,7 @@ function animMonster(dt, t, cr, chase, hsh) {
   if (dt > 0 && MV.init) { const e = 1 - Math.exp(-dt * 12); MV.vx += (clamp((M.x - MV.x) / dt, -5, 5) - MV.vx) * e; MV.vz += (clamp((M.z - MV.z) / dt, -5, 5) - MV.vz) * e; }
   MV.x = M.x; MV.z = M.z;
   const v = Math.hypot(MV.vx, MV.vz), moving = v > .15, ux = MV.vx / Math.max(v, 1e-3), uz = MV.vz / Math.max(v, 1e-3);
-  MV.al += ((chase && M.alert > 0 ? 1 : 0) - MV.al) * (1 - Math.exp(-dt * 14));
+  MV.al += ((G.dk === 'mon' || (chase && M.alert > 0) ? 1 : 0) - MV.al) * (1 - Math.exp(-dt * 14));
   // 1) 落點與跨步
   const busy = [LIMB.some(l => l.grp === 0 && l.t >= 0), LIMB.some(l => l.grp === 1 && l.t >= 0)];
   for (const l of LIMB) {
@@ -948,7 +992,7 @@ function animMonster(dt, t, cr, chase, hsh) {
     const part = l.sx < 0 ? monParts.armL : monParts.armR, [lx, lz] = toL(l.px, l.pz), al = MV.al * (1 - cr);
     _R.set(l.sx * .23, 1.43, -.13).applyMatrix4(body.matrix);
     _H.set(_R.x + l.sx * (.05 + .24 * al), _R.y - .86 + .32 * al + Math.sin(t * 2.3 + l.sx) * .01, _R.z - .2 - .1 * al + l.sx * sw * .12);
-    _T.set(lx, .05 + l.lift, lz).lerp(_H, 1 - cr); _pole.set(l.sx * mix(.35, .7, cr), mix(.1, 1, cr), mix(1, .25, cr));
+    _T.set(lx, .05 + l.lift, lz).lerp(_H, 1 - cr); if (G.dk === 'mon') { _H.set(_R.x + l.sx * .16, _R.y + .1, _R.z - .58); _T.lerp(_H, G.pn); } _pole.set(l.sx * mix(.35, .7, cr), mix(.1, 1, cr), mix(1, .25, cr));
     const q = ik2(part, _R, _T, .52, .56, _pole);
     _qd.copy(q).multiply(_qc.setFromAxisAngle(YA, -l.sx * .35)).multiply(_qx.setFromAxisAngle(XA, 1.2 - l.lift * 3));          // 爬行：爪子朝前扣地
     part.e.quaternion.setFromAxisAngle(XA, .35 + .5 * al).slerp(_qd, cr);
@@ -994,11 +1038,7 @@ function updateLurker(dt) {
       L.lit = lit ? L.lit + dt : Math.max(0, L.lit - dt * 2);
       if (L.lit > .2 || d2 < .5) { L.state = 'tell'; L.t = d2 < .5 ? .12 : .4; L.drip.visible = false; for (const e of L.eyes) e.visible = true; }
     } else if (L.state === 'tell') {                                 // 睜眼、抖一下
-      L.t -= dt; L.grp.rotation.z = Math.sin(L.t * 90) * .06; if (L.t <= 0) { L.state = 'drop'; L.t = 0; L.sx = L.x; L.sz = L.z; }
-    } else if (L.state === 'drop') {                                 // 掉下來
-      L.t += dt / .3; const u = Math.min(1, L.t);
-      L.grp.position.set(mix(L.sx, P.x, u), mix(H, EYE + .45, u * u), mix(L.sz, P.z, u));
-      if (u >= 1) { L.state = 'done'; G.cause = 'lurker'; endGame('dead'); }
+      L.t -= dt; L.grp.rotation.z = Math.sin(L.t * 90) * .06; if (L.t <= 0) die(L);   // 掉下來（見 updateDeath）
     }
   }
 }
@@ -1007,19 +1047,22 @@ function updateGame(dt, t) {
     updateMonster(dt); if (G.state === 'play') updateLurker(dt);
     if (G.state === 'play' && Math.hypot(P.x - EXIT.x, P.z - EXIT.z) < .8) endGame('win');
   }
+  if (G.state === 'dying') updateDeath(dt);
+  const pn = G.dk === 'mon' ? G.pn : 0;
   // 怪物外觀：平常拖著腿、頭會突然歪一下；被照到先僵住，衝刺時趴下四肢著地爬過來
   const chase = M.state === 'chase', ch = chase ? 1 : 0;
-  const cr = M.crawl += ((TYPE === 2 || (M.lunge && M.alert <= 0) ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * 10));
+  const cr = M.crawl += ((G.dk === 'mon' ? .12 : TYPE === 2 || (M.lunge && M.alert <= 0) ? 1 : 0) - M.crawl) * (1 - Math.exp(-dt * (G.dk ? 16 : 10)));
   const hsh = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
   animMonster(dt, t, cr, chase, hsh); updateBreath(dt); updateClicks(dt);
   const hn = Math.floor(t * 1.8), htT = M.still ? M.ht : chase && M.alert > 0 ? .62 : hsh(hn) < .3 ? (hsh(hn + 7.3) - .5) * 1.6 : Math.sin(t * 1.3) * .08;
   M.ht += (htT - M.ht) * (1 - Math.exp(-dt * 45));
-  monParts.head.rotation.z = M.ht + Math.sin(t * 31) * .14 * cr; monParts.head.rotation.x = mix(.15, .95, cr);
-  monParts.head.rotation.y = M.state === 'invest' && M.v < .1 && !M.still ? Math.sin(t * 1.7) * .9 : 0;
-  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0);   // 下巴：平常微張、偶爾抽動，衝刺時大開
+  monParts.head.rotation.z = M.ht * (1 - pn) + Math.sin(t * 31) * .14 * Math.max(cr, pn); monParts.head.rotation.x = mix(.15, .95, cr) + .3 * pn;
+  monParts.head.rotation.y = pn ? 0 : M.state === 'invest' && M.v < .1 && !M.still ? Math.sin(t * 1.7) * .9 : 0;
+  monParts.jaw.rotation.x = .12 + .55 * cr + (chase ? .3 : 0) * (1 - cr) + (!M.still && hsh(Math.floor(t * 5.3) + .2) > .8 ? .18 : 0) + pn * .75;   // 下巴：平常微張、偶爾抽動，衝刺時大開
+  poseDeath();
   // 畫面干擾：牠越近越嚴重
   const dx = P.x - M.x, dz = P.z - M.z, d = Math.hypot(dx, dz);
-  const gt = G.state === 'dead' ? 1 : G.state === 'play' ? Math.max(LKS.some(l => l.on && l.state !== 'wait') ? .95 : 0, TYPE === 2 ? 0 : ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
+  const gt = G.state === 'dead' || G.state === 'dying' ? 1 : G.state === 'play' ? Math.max(LKS.some(l => l.on && l.state !== 'wait') ? .95 : 0, TYPE === 2 ? 0 : ch * (M.lunge ? .6 : .3), clamp(1 - d / 4.5, 0, 1) * .7) : 0;
   glitch += (gt - glitch) * (1 - Math.exp(-dt * 5)); U.uGlitch.value = glitch;
   // 攝影機自動增益：關燈幾秒後畫面變亮、雜訊暴增
   const g2 = flashOn ? 1.15 : 3.4; gain += (g2 - gain) * (1 - Math.exp(-dt * (g2 > gain ? .9 : 6)));
@@ -1031,7 +1074,7 @@ const EYE = 1.42; let phase = 0, bobAmp = 0, speed = 0, tNow = 0;
 function update(dt) {
   tNow += dt; const t = tNow;
   let ix = 0, iy = 0, run = false;
-  if (playing) {
+  if (playing && G.state === 'play') {
     ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
     iy = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + joy.y;
     run = !!(keys.ShiftLeft || keys.ShiftRight || joy.run);
@@ -1099,10 +1142,12 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
-  if (!MANUAL) { update(dt); updateHUD(dt); }
+  const fz = G.state === 'dead' && G.dk;                             // 死亡定格：畫面停在撲臉那一格，只剩雜訊在動
+  if (fz && G.ovT > 0 && (G.ovT -= dt) <= 0) overlay.classList.remove('hide');
+  if (!MANUAL && !fz) { update(dt); updateHUD(dt); }
   if (isTouch && playing && !MANUAL) { qT += (now - (frame.p || now)) / 1000; qN++; if (qT > 2) { if (qN / qT < 38 && qi < QL.length - 1) { qi++; resize(); } qT = qN = 0; } }
   frame.p = now;
-  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  if (!fz || G.redraw) { renderer.setRenderTarget(rt); renderer.render(scene, camera); G.redraw = false; }
   renderer.setRenderTarget(null); U.uSeed.value.set(Math.random() * 913, Math.random() * 787);
   renderer.render(postScene, postCam);
 }
