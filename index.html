@@ -883,6 +883,7 @@ function setOverlay(t, s) { overlay.classList.toggle('dead', t === 'SIGNAL LOST'
   clearTimeout(setOverlay.tm);   // 逃出來之後，過一秒標題後面淡入一個「?」：留一點懸念
   if (t === 'ESCAPED') { const q = document.createElement('span'); q.textContent = '?'; q.style.cssText = 'position:absolute;opacity:0;transition:opacity .9s'; el.append(q); setOverlay.tm = setTimeout(() => { q.style.opacity = 1; }, 1000); } }
 function endGame(kind) {
+  try { localStorage.setItem('bc_played', '1'); } catch (e) {}
   G.state = kind; playing = false; for (const k in keys) keys[k] = false; joy.x = joy.y = 0; joy.run = false;
   if (kind === 'dead') { setOverlay('SIGNAL LOST', tr('dead')); sfxDeath(); G.ovT = 1.1; G.redraw = true; document.getElementById('ovH').textContent = tr(G.dk === 'lurker' ? (G.dL && G.dL.why === 'puddle' ? 'r_puddle' : G.dL && G.dL.why === 'rush' ? 'r_rush' : 'r_wake') : [flashOn ? 'r_crawler_light' : 'r_crawler_dark', 'r_blind', 'r_fearer'][G.dM ? G.dM.type : 0]) || ''; U.uMono.value = 1; } else { setOverlay('ESCAPED', tr('win')); sfxWin(); const mk = COMBOS[COMBO - 1]; document.getElementById('ovH').textContent = (k => (k === 1 && tr('combo1') || tr('combo')).replace('{n}', COMBO).replace('{k}', k))([0, 1, 2, 3].filter(i => mk >> i & 1).length); }
   if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -932,7 +933,9 @@ function resetGame() { P.x = 0; P.z = -0.4; P.yaw = P.pitch = P.vx = P.vz = 0; C
 // 這一局是哪一組：用「進場那一刻的秒數」決定。先決定幾種（1 種 40%、2 種 35%、3 種 20%、4 種 5%），再決定是其中哪一組
 // 網址加 ?c=1~15 可以指定組別；?m=0~3 指定單獨一種（0 爬行者、1 盲眼的、2 怕光的、3 天花板上的）
 function comboAt(sec) { const s = Math.floor(sec), r = s % 20, k = Math.floor(s / 20); return r < 8 ? 1 + (r + k) % 4 : r < 15 ? 5 + (r - 8 + k) % 6 : r < 19 ? 11 + (r - 15 + k) % 4 : 15; }
-function pickCombo() { const q = new URLSearchParams(location.search), c = q.get('c'), m = q.get('m'); return FORCE !== null ? FORCE : c ? clamp(c | 0, 1, 15) : m !== null && m !== '' ? clamp(m | 0, 0, 3) + 1 : MANUAL ? 1 : comboAt(Date.now() / 1000); }
+// 第一次玩：第一局固定只出一隻爬行者（看得到牠從遠處來、死了也知道怎麼死的），結束過一局之後才開始抽十五組
+function firstRun() { try { return !localStorage.getItem('bc_played'); } catch (e) { return false; } }
+function pickCombo() { const q = new URLSearchParams(location.search), c = q.get('c'), m = q.get('m'); return FORCE !== null ? FORCE : c ? clamp(c | 0, 1, 15) : m !== null && m !== '' ? clamp(m | 0, 0, 3) + 1 : MANUAL || firstRun() ? 1 : comboAt(Date.now() / 1000); }
 function monStep(gx, gz, dist, dt) {                                   // 沿路徑往目標走一段，並轉向
   M.repath -= dt; if (M.repath <= 0 || !M.path.length) { M.path = findPath(M.x, M.z, gx, gz); M.repath = .35; }
   let w = M.path[0]; while (M.path.length > 1 && Math.hypot(w[0] - M.x, w[1] - M.z) < .3) { M.path.shift(); w = M.path[0]; }
@@ -1257,7 +1260,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // 測試用：?manual=1 時由外部逐幀推進
 COMBO = pickCombo(); resetMonsters(); resetLurker();
-window.__dbg = { LANG, L10N, pickLang, P, C, get M() { return ACT[0] || MS[0]; }, MS, ACT, G, LKS, get LK() { return LKS[0]; }, get type() { return COMBO <= 4 ? COMBO - 1 : -1; }, get combo() { return COMBO; }, setType(n) { FORCE = n + 1; resetGame(); }, setCombo(k) { FORCE = k; resetGame(); }, comboAt, COMBOS, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, get LIMB() { return (ACT[0] || MS[0]).LIMB; }, get mon() { return (ACT[0] || MS[0]).mon; }, get monParts() { return (ACT[0] || MS[0]).parts; }, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
+window.__dbg = { firstRun, pickCombo, LANG, L10N, pickLang, P, C, get M() { return ACT[0] || MS[0]; }, MS, ACT, G, LKS, get LK() { return LKS[0]; }, get type() { return COMBO <= 4 ? COMBO - 1 : -1; }, get combo() { return COMBO; }, setType(n) { FORCE = n + 1; resetGame(); }, setCombo(k) { FORCE = k; resetGame(); }, comboAt, COMBOS, setLurker: placeLurker, get door() { return doorPivot.rotation.y; }, get LIMB() { return (ACT[0] || MS[0]).LIMB; }, get mon() { return (ACT[0] || MS[0]).mon; }, get monParts() { return (ACT[0] || MS[0]).parts; }, keys, EXIT, segClear, findPath, tick: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); },
   start() { G.state = 'play'; playing = true; overlay.classList.add('hide'); }, reset: resetGame, setFlash(v) { flashOn = !!v; }, get flash() { return flashOn; }, get breath() { return BR.lvl; }, get q() { return [qi, rt.width, rt.height]; }, audio() { initAudio(); return !!(AC && BR.n); } };
 </script>
 </body>
